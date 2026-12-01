@@ -11,7 +11,7 @@
 #             node ARP table). One subnet per tenant (owner 2026-11-12): reachable = own VPC, or tenant <-> shared-services
 #             (route leaking, manifests/leaking.yaml); tenant1 <-> tenant2 isolated; shared-services = ONE ip-vrf with
 #             storage 10.10.10.0/24 + shared-service 10.20.20.0/24 (routed between them inside the VRF). tenant2 WITHOUT
-#             route leaking (gui/tenant2-noleak.yaml, owner 2026-12-01) ⇒ tenant2 <-> shared-services isolated too.
+#             route leaking (its VN router has no routeLeaking) ⇒ tenant2 <-> shared-services isolated too.
 # 3 backend   every booked GPU <-> every other booked GPU, all rails, same server included (EDA /64 ::2, route
 #             fd00:100::/32): same tenant reachable (cross-rail via the E/W spines), other tenant isolated
 #             ⇒ baseline (tenant1 only, 8 GPUs) 56 OK / 0 isolated / 0 wrong; free GPUs have no address

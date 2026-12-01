@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
 """neocloud — render the GUI act's CR files for tenant2.
 
-  python3 tenant-onboarding/render-gui.py            writes tenant-onboarding/gui/tenant2.yaml + gui/tenant2-noleak.yaml
+  python3 tenant-onboarding/render-gui.py            writes tenant-onboarding/gui/tenant2.yaml
 
   tenant2.yaml         tenant2 WITH route leaking to shared-services (= what Terraform builds)
-  tenant2-noleak.yaml  tenant2 WITHOUT route leaking (owner 2026-12-01: "we don't do route leaking for tenant2"): an island,
-                       no PrefixSet / Policies / routeLeaking, no leak-shared-import edit (was hand-made until the 12-01 redesign)
 The internet variant (gui/tenant2-internet.yaml, owner 2026-11-12) left with the internet on 2026-12-01.
 
 Each file = EVERY object the onboarding touches, as the full object you create or edit in the EDA GUI:
@@ -114,7 +112,7 @@ def build(leak):
 
 
 def main():
-    for leak, name in ((True, "tenant2.yaml"), (False, "tenant2-noleak.yaml")):
+    for leak, name in ((True, "tenant2.yaml"),):
         out = HERE / "gui" / name
         txt = build(leak)
         n = sum(1 for d in yaml.safe_load_all(txt) if d)

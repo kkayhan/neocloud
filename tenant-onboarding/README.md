@@ -11,8 +11,7 @@ Both ways give the same result on the switches; only the IDs EDA hands out from 
 VNI, route target) differ.
 
 What tenant2 gets: the subnet **200.200.200.0/24** on VLAN 102, access to the shared services (storage
-10.10.10.0/24 and shared-service 10.20.20.0/24), and never a path to tenant1. A variant without route leaking makes
-tenant2 an island that reaches only its own GPUs. Its GPUs are booked from the free pool: GPU 1-4 of GPU Server 3
+10.10.10.0/24 and shared-service 10.20.20.0/24), and never a path to tenant1. Its GPUs are booked from the free pool: GPU 1-4 of GPU Server 3
 with four GPUs. Each GPU is a small VM inside its GPU
 server with the GPU's own rail NIC (backend) and a leg on VLAN 102 (frontend). The GPU servers' frontend bonds already
 carry tenant2's VLAN, so the GPUs attach as soon as tenant2's network exists.
@@ -21,7 +20,7 @@ carry tenant2's VLAN, so the GPUs attach as soon as tenant2's network exists.
 
 | Path | What |
 |---|---|
-| `gui/tenant2.yaml`, `gui/tenant2-noleak.yaml` | Every object of the GUI act, complete, ready to paste into the GUI's YAML editor: the new ones, the edited shared ones, and the four GPU bookings. The `noleak` file is the island variant: no Prefix Set, no leak Policies, no edit of `leak-shared-import`. |
+| `gui/tenant2.yaml` | Every object of the GUI act, complete, ready to paste into the GUI's YAML editor: the new ones, the edited shared ones, and the four GPU bookings. |
 | `templates/tenant.yaml.tftpl` | tenant2's own objects (Prefix Set, 2 leak Policies, Virtual Network): the one source for the GUI files (`python3 render-gui.py`) and for Terraform. |
 | `terraform/` | The Terraform project. Run `bash setup.sh` in it once after every lab deploy. |
 | `brownfield/` | Brings the existing tenant1 under Terraform without changing it. Reset with `bash forget.sh`. **Never** run `terraform destroy` there: it would delete tenant1. |
@@ -41,8 +40,6 @@ Edit (shared objects, one addition each):
 5. Fabrics → AI Backends → `gpu-backend`: add isolation group `tenant2` with selector `role=gpu,backend=tenant2`.
 6. Topology → Interfaces → `rail-leaf-1-ethernet-1-3` … `rail-leaf-4-ethernet-1-3`: add label `backend=tenant2`.
    This books GPU 1-4 of GPU Server 3.
-
-Island variant (`gui/tenant2-noleak.yaml`): only steps 3 (without the router's route leaking), 5 and 6.
 
 Commit everything in one go from the Basket, or object by object. On the server side, run `bash hosts.sh gpu-server-3`
 from the repository root, or keep `bash hosts.sh --follow` running in a terminal: it follows every GPU label change.

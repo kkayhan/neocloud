@@ -39,7 +39,7 @@ Who reaches whom:
 | From → to | tenant1 | tenant2 | storage + shared services |
 |---|---|---|---|
 | tenant1 | yes | no | yes |
-| tenant2 (once onboarded) | no | yes | yes (no, in its variant without route leaking) |
+| tenant2 (once onboarded) | no | yes | yes |
 | storage + shared services | yes | yes | yes |
 
 ## What it demonstrates
