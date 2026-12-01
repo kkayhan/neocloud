@@ -43,8 +43,8 @@ SEV = [("Critical", "critical", "#c71e1e"), ("Major", "major", "#fc7319"),
        ("Minor", "minor", "#ffac0a"), ("Warning", "warning", "#ffe12b")]
 TENANTS = [("tenant1", T1), ("tenant2", T2)]
 SERVERS = [f"gpu-server-{s}" for s in range(1, 5)]
-RAILS = [f"rail-leaf-{r}" for r in range(1, 9)]
-SPINES = [f"ew-spine-{s}" for s in range(1, 5)]
+RAILS = [f"rail-leaf-{r}" for r in range(1, 5)]
+SPINES = [f"ew-spine-{s}" for s in range(1, 3)]
 
 
 def uid(*parts):
@@ -127,7 +127,7 @@ def any_of(field, values):
 NODE = ".namespace.node.name"
 IFNAME = ".namespace.node.srl.interface.name"
 GPU_PORTS = any_of(IFNAME, [f"ethernet-1/{s}" for s in range(1, 5)])      # rail-leaf-G e1-S = GPU G of server S
-SPINE_PORTS = any_of(IFNAME, [f"ethernet-1/{r}" for r in range(1, 9)])    # ew-spine e1-R = rail-leaf-R
+SPINE_PORTS = any_of(IFNAME, [f"ethernet-1/{r}" for r in range(1, 5)])    # ew-spine e1-R = rail-leaf-R
 
 # ---- transformers (JS bodies over `data`, SandboxJS in the GUI; must return NEW objects) ----------------------
 IFACES = CR + f'interfaces_eda_nokia_com.v1.interface fields [ metadata.labels as "L", status.operationalState as "State" ] where ({IN_NS})'
@@ -148,7 +148,7 @@ def gpu_on(server):
 GPU_LINKS = "return data.filter(r => (r.L || {}).role === 'gpu').map(r => ({ State: r.State }));"
 BACKEND_SWITCHES = "return data.filter(r => (r.L || {}).fabric === 'backend').map(r => ({ State: r.State }));"
 BACKEND_ISLS = "return data.filter(r => (r.name || '').startsWith('isl-ew-spine-')).map(r => ({ State: r.State }));"
-TENANT_VPCS = "return data.filter(r => r.name !== 'internet' && r.name !== 'shared-services').map(r => ({ State: r.State }));"
+TENANT_VPCS = "return data.filter(r => r.name !== 'shared-services').map(r => ({ State: r.State }));"
 
 
 def pivot(prefix, label):
@@ -170,12 +170,12 @@ def dashboard():
         count("Sellable GPU capacity", "Free GPUs can be booked by a new or existing tenant",
               IFACES, [child("Free GPUs", GOOD, "Free"), child("Booked GPUs", INFO, "Booked")], GPU_CAPACITY,
               w=300, h=200),
-        donuts("GPUs per GPU server", "8 GPUs each; GPU G = NIC ethG = rail G",
+        donuts("GPUs per GPU server", "4 GPUs each; GPU G = NIC ethG = rail G",
                [ring(s.replace("gpu-server-", "GPU Server "), IFACES, TENANT_SLICES, (s,), gpu_on(s))
                 for s in SERVERS], w=1000, h=300, fill=True),
     )
     tenants = row("tenants",
-        up_down("Tenant VPCs", "One VirtualNetwork per tenant (DC1)",
+        up_down("Tenant VPCs", "One VirtualNetwork per tenant",
                 CR + f'services_eda_nokia_com.v2.virtualnetwork fields [ name, status.operationalState as "State" ] where ({IN_NS})',
                 "State", "Up", "Up", "Down", TENANT_VPCS),
         table("Tenants", "Per tenant VPC: switches it spans, attached ports, BGP sessions, anything down",
@@ -188,10 +188,10 @@ def dashboard():
         up_down("GPU backend fabric", "Backend gpu-backend (EVPN, RoCEv2 QoS)",
                 CR + f'aifabrics_eda_nokia_com.v1.backend fields [ status.operationalState as "State" ] where ({IN_NS})',
                 "State", "Up", "Up", "Down"),
-        up_down("Backend switches", "8 rail leaves + 4 E/W spines connected and in sync",
+        up_down("Backend switches", "4 rail leaves + 2 E/W spines connected and in sync",
                 CR + f'core_eda_nokia_com.v1.toponode fields [ metadata.labels as "L", status.node-state as "State" ] where ({IN_NS})',
                 "State", "Synced", "Synced", "Not synced", BACKEND_SWITCHES),
-        up_down("Backend links", "Rail leaf <-> E/W spine (32 links, 800G)",
+        up_down("Backend links", "Rail leaf <-> E/W spine (8 links, 800G)",
                 CR + f'fabrics_eda_nokia_com.v1.isl fields [ name, status.operationalState as "State" ] where ({IN_NS})',
                 "State", "Up", "Up", "Down", BACKEND_ISLS),
         up_down("Backend BGP sessions", "eBGP underlay + EVPN between rail leaves and spines",
@@ -206,7 +206,7 @@ def dashboard():
                    f' where ({IN_NS} and {any_of(NODE, RAILS)} and {GPU_PORTS}) sample milliseconds 2000',
              pivot("rail-leaf-", "Rail")),
         line("E/W spine load (ECMP spread)", "Rail-facing ports of each E/W spine, both directions: even lines = "
-             "traffic spread evenly over the 4 spines",
+             "traffic spread evenly over the 2 spines",
              SRL + f'interface.traffic-rate fields [ {NODE} as "Key", sum(in-bps) as "In", sum(out-bps) as "Out" ]'
                    f' where ({IN_NS} and {any_of(NODE, SPINES)} and {SPINE_PORTS}) sample milliseconds 2000',
              pivot("ew-spine-", "Spine")),
@@ -222,14 +222,14 @@ def dashboard():
     )
     isolation = row("isolation",
         table("Tenant isolation: which routing table knows which subnet",
-              "Frontend: per VRF, the tenant / shared / firewall subnets it holds and on how many switches. A tenant VRF holds "
-              "its own subnet + shared services (+ internet for tenant1), never another tenant's",
+              "Frontend: per VRF, the tenant / shared subnets it holds and on how many switches. A tenant VRF holds "
+              "its own subnet + shared services, never another tenant's (and no default route: no internet)",
               SRL + 'network-instance.route-table.ipv4-unicast.route fields [ .namespace.node.srl.network-instance.name as "VRF",'
                     ' ipv4-prefix as "Subnet", count(ipv4-prefix) as "Switches" ]'
-                    f' where ({IN_NS} and .namespace.node.srl.network-instance.name != "mgmt"'
-                    ' and .namespace.node.srl.network-instance.name != "edge" and '
+                    # active only: each switch also holds a standby EVPN copy of its own subnet (counted 2 per switch until 2026-12-01)
+                    f' where ({IN_NS} and active = "true" and .namespace.node.srl.network-instance.name != "mgmt" and '
                     + any_of("ipv4-prefix", ["100.100.100.0/24", "200.200.200.0/24", "10.10.10.0/24",
-                                             "10.20.20.0/24", "203.0.113.128/26", "0.0.0.0/0"])
+                                             "10.20.20.0/24", "0.0.0.0/0"])
                     + ') order by [ VRF ascending ]', w=800, h=400),
         count("Configuration drift", "Switch config changed outside EDA (deviations)",
               CR + f'core_eda_nokia_com.v1.deviation fields [ spec.nodeEndpoint as "Switch" ] where ({IN_NS})',
@@ -241,13 +241,13 @@ def dashboard():
                      f' where ({IN_NS} and cleared = "false" and suppressed != "true")',
                      [child(l, c, "severity", "equal", v) for l, v, c in SEV], ("alarms",), hide_title=True)],
                w=400, h=300),
-        up_down("All switches in sync", "28 switches: frontend, GPU backend, border routers, DC2",
+        up_down("All switches in sync", "12 switches: frontend fabric + GPU backend",
                 CR + f'core_eda_nokia_com.v1.toponode fields [ status.node-state as "State" ] where ({IN_NS})',
                 "State", "Synced", "Synced", "Not synced"),
-        up_down("Frontend fabrics", "Fabric frontend (DC1) + Fabric dc2",
+        up_down("Frontend fabric", "Fabric frontend: 2 spines + 4 leaves",
                 # the Backend owns two Fabric CRs of its own (gpu-backend-leaves/-spine) ⇒ by name
                 CR + f'fabrics_eda_nokia_com.v1.fabric fields [ status.operationalState as "State" ]'
-                     f' where ({IN_NS} and (name = "frontend" or name = "dc2"))',
+                     f' where ({IN_NS} and name = "frontend")',
                 "State", "Up", "Up", "Down"),
         table("Switch software", "Version and last boot per switch (upgrade progress shows here)",
               SRL + f'system.information fields [ {NODE} as "Switch", version as "Version", last-booted as "Last booted" ]'

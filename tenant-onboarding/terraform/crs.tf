@@ -1,8 +1,8 @@
 # ---- the change: EDA transaction items = everything onboarding touches, in TWO groups -------------------------------
 #   network = the tenant's VPC + the edits of the shared objects (stable: a GPU resize does not touch it)
 #     create  the tenant's own objects   ../templates/tenant.yaml.tftpl (same template as the GUI files, render-gui.py)
-#     patch   the shared objects         Backend gpu-backend (+ isolation group), Policy leak-shared-import (+ statement);
-#                                        internet: Policy leak-internet-import (+ statement), PrefixSet internet-public (+ subnet)
+#     patch   the shared objects         Backend gpu-backend (+ isolation group), Policy leak-shared-import (+ statement)
+#                                        (the internet variant = 2 more patches, gone with the internet 2026-12-01)
 #   gpus    = the GPU bookings: label backend=<tenant> on each booked GPU rail Interface, ONE transaction PER GPU (release =
 #             a transaction removing the label) ⇒ a resize touches only the GPUs that change (deliver.tf)
 # A JSON patch only ADDS to a shared object; EDA's revert of the transaction (terraform destroy / GUI Revert) puts the
@@ -12,14 +12,13 @@ locals {
   gateway    = "${cidrhost(var.subnet, 1)}/${local.prefix_len}"
   rendered = templatefile("${path.module}/../templates/tenant.yaml.tftpl", {
     tenant = var.tenant, subnet = var.subnet, prefix_len = local.prefix_len, gateway = local.gateway,
-    vlan = var.vlan, internet = var.internet
+    vlan = var.vlan
   })
   own = [for d in split("\n---\n", local.rendered) : yamldecode(d) if trimspace(replace(d, "/(?m)^#.*$/", "")) != ""]
 
   patch = {
     backend = { gvk = { group = "aifabrics.eda.nokia.com", version = "v1", kind = "Backend" }, name = "gpu-backend" }
     policy  = { gvk = { group = "routingpolicies.eda.nokia.com", version = "v1", kind = "Policy" } }
-    pset    = { gvk = { group = "routingpolicies.eda.nokia.com", version = "v1", kind = "PrefixSet" } }
     iface   = { gvk = { group = "interfaces.eda.nokia.com", version = "v1", kind = "Interface" } }
   }
   statement = { name = var.tenant, match = { prefixSet = "${var.tenant}-subnet" }, action = { policyResult = "Accept" } }
@@ -35,16 +34,6 @@ locals {
       target   = merge(local.patch.policy, { name = "leak-shared-import", namespace = "neocloud" })
       patchOps = [{ op = "add", path = "/spec/statements/-", value = local.statement }]
     } } })],
-    var.internet ? [
-      jsonencode({ type = { patch = {
-        target   = merge(local.patch.policy, { name = "leak-internet-import", namespace = "neocloud" })
-        patchOps = [{ op = "add", path = "/spec/statements/-", value = local.statement }]
-      } } }),
-      jsonencode({ type = { patch = {
-        target   = merge(local.patch.pset, { name = "internet-public", namespace = "neocloud" })
-        patchOps = [{ op = "add", path = "/spec/prefixes/-", value = { prefix = var.subnet, startRange = tonumber(local.prefix_len), endRange = tonumber(local.prefix_len) } }]
-      } } }),
-    ] : [],
   )
   items_gpu = { for n in local.booked : n => jsonencode({ type = { patch = {
     target   = merge(local.patch.iface, { name = n, namespace = "neocloud" })
@@ -72,9 +61,9 @@ locals {
     )
   }
 
-  description = "Onboard ${var.tenant} (Terraform): ${var.subnet} VLAN ${var.vlan}, ${length(local.booked)} GPU(s), internet ${var.internet ? "yes" : "no"}"
+  description = "Onboard ${var.tenant} (Terraform): ${var.subnet} VLAN ${var.vlan}, ${length(local.booked)} GPU(s)"
   desc = {
-    network = "Onboard ${var.tenant} network (Terraform): ${var.subnet} VLAN ${var.vlan}, internet ${var.internet ? "yes" : "no"}"
+    network = "Onboard ${var.tenant} network (Terraform): ${var.subnet} VLAN ${var.vlan}"
     gpus_new = "Book ${length(local.new_gpus)} more GPU(s) for ${var.tenant} (Terraform): ${join(" ", [for n in local.new_gpus : "server${local.gpu_ports[n].server}/GPU${local.gpu_ports[n].gpu}"])}"
   }
 }

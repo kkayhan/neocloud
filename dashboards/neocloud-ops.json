@@ -127,7 +127,7 @@
               "name": "",
               "type": "dashletDonutChart",
               "title": "GPUs per GPU server",
-              "subtitle": "8 GPUs each; GPU G = NIC ethG = rail G",
+              "subtitle": "4 GPUs each; GPU G = NIC ethG = rail G",
               "width": 1000,
               "height": 300,
               "parentFlexType": "row",
@@ -325,7 +325,7 @@
               "name": "",
               "type": "dashletCount",
               "title": "Tenant VPCs",
-              "subtitle": "One VirtualNetwork per tenant (DC1)",
+              "subtitle": "One VirtualNetwork per tenant",
               "width": 300,
               "height": 200,
               "componentConfiguration": {
@@ -333,7 +333,7 @@
                   "api": ".namespace.resources.cr.services_eda_nokia_com.v2.virtualnetwork fields [ name, status.operationalState as \"State\" ] where (.namespace.name = \"neocloud\")",
                   "queryType": "eql",
                   "requestType": "get",
-                  "dataTransformer": "return data.filter(r => r.name !== 'internet' && r.name !== 'shared-services').map(r => ({ State: r.State }));"
+                  "dataTransformer": "return data.filter(r => r.name !== 'shared-services').map(r => ({ State: r.State }));"
                 },
                 "additionalConfiguration": {
                   "children": [
@@ -441,7 +441,7 @@
               "name": "",
               "type": "dashletCount",
               "title": "Backend switches",
-              "subtitle": "8 rail leaves + 4 E/W spines connected and in sync",
+              "subtitle": "4 rail leaves + 2 E/W spines connected and in sync",
               "width": 300,
               "height": 200,
               "componentConfiguration": {
@@ -485,7 +485,7 @@
               "name": "",
               "type": "dashletCount",
               "title": "Backend links",
-              "subtitle": "Rail leaf <-> E/W spine (32 links, 800G)",
+              "subtitle": "Rail leaf <-> E/W spine (8 links, 800G)",
               "width": 300,
               "height": 200,
               "componentConfiguration": {
@@ -631,7 +631,7 @@
               "fillWidth": true,
               "componentConfiguration": {
                 "apiConfiguration": {
-                  "api": ".namespace.node.srl.interface.traffic-rate fields [ .namespace.node.name as \"Key\", sum(in-bps) as \"In\", sum(out-bps) as \"Out\" ] where (.namespace.name = \"neocloud\" and (.namespace.node.name = \"rail-leaf-1\" or .namespace.node.name = \"rail-leaf-2\" or .namespace.node.name = \"rail-leaf-3\" or .namespace.node.name = \"rail-leaf-4\" or .namespace.node.name = \"rail-leaf-5\" or .namespace.node.name = \"rail-leaf-6\" or .namespace.node.name = \"rail-leaf-7\" or .namespace.node.name = \"rail-leaf-8\") and (.namespace.node.srl.interface.name = \"ethernet-1/1\" or .namespace.node.srl.interface.name = \"ethernet-1/2\" or .namespace.node.srl.interface.name = \"ethernet-1/3\" or .namespace.node.srl.interface.name = \"ethernet-1/4\")) sample milliseconds 2000",
+                  "api": ".namespace.node.srl.interface.traffic-rate fields [ .namespace.node.name as \"Key\", sum(in-bps) as \"In\", sum(out-bps) as \"Out\" ] where (.namespace.name = \"neocloud\" and (.namespace.node.name = \"rail-leaf-1\" or .namespace.node.name = \"rail-leaf-2\" or .namespace.node.name = \"rail-leaf-3\" or .namespace.node.name = \"rail-leaf-4\") and (.namespace.node.srl.interface.name = \"ethernet-1/1\" or .namespace.node.srl.interface.name = \"ethernet-1/2\" or .namespace.node.srl.interface.name = \"ethernet-1/3\" or .namespace.node.srl.interface.name = \"ethernet-1/4\")) sample milliseconds 2000",
                   "queryType": "eql",
                   "requestType": "get",
                   "dataTransformer": "const o = {};\n[...data].sort((a, b) => a.Key.localeCompare(b.Key, undefined, { numeric: true })).forEach(r => { o[r.Key.replace('rail-leaf-', 'Rail ')] = (Number(r.In) || 0) + (Number(r.Out) || 0); });\nreturn [o];"
@@ -649,14 +649,14 @@
               "name": "",
               "type": "dashletLineChart",
               "title": "E/W spine load (ECMP spread)",
-              "subtitle": "Rail-facing ports of each E/W spine, both directions: even lines = traffic spread evenly over the 4 spines",
+              "subtitle": "Rail-facing ports of each E/W spine, both directions: even lines = traffic spread evenly over the 2 spines",
               "width": 600,
               "height": 350,
               "parentFlexType": "row",
               "fillWidth": true,
               "componentConfiguration": {
                 "apiConfiguration": {
-                  "api": ".namespace.node.srl.interface.traffic-rate fields [ .namespace.node.name as \"Key\", sum(in-bps) as \"In\", sum(out-bps) as \"Out\" ] where (.namespace.name = \"neocloud\" and (.namespace.node.name = \"ew-spine-1\" or .namespace.node.name = \"ew-spine-2\" or .namespace.node.name = \"ew-spine-3\" or .namespace.node.name = \"ew-spine-4\") and (.namespace.node.srl.interface.name = \"ethernet-1/1\" or .namespace.node.srl.interface.name = \"ethernet-1/2\" or .namespace.node.srl.interface.name = \"ethernet-1/3\" or .namespace.node.srl.interface.name = \"ethernet-1/4\" or .namespace.node.srl.interface.name = \"ethernet-1/5\" or .namespace.node.srl.interface.name = \"ethernet-1/6\" or .namespace.node.srl.interface.name = \"ethernet-1/7\" or .namespace.node.srl.interface.name = \"ethernet-1/8\")) sample milliseconds 2000",
+                  "api": ".namespace.node.srl.interface.traffic-rate fields [ .namespace.node.name as \"Key\", sum(in-bps) as \"In\", sum(out-bps) as \"Out\" ] where (.namespace.name = \"neocloud\" and (.namespace.node.name = \"ew-spine-1\" or .namespace.node.name = \"ew-spine-2\") and (.namespace.node.srl.interface.name = \"ethernet-1/1\" or .namespace.node.srl.interface.name = \"ethernet-1/2\" or .namespace.node.srl.interface.name = \"ethernet-1/3\" or .namespace.node.srl.interface.name = \"ethernet-1/4\")) sample milliseconds 2000",
                   "queryType": "eql",
                   "requestType": "get",
                   "dataTransformer": "const o = {};\n[...data].sort((a, b) => a.Key.localeCompare(b.Key, undefined, { numeric: true })).forEach(r => { o[r.Key.replace('ew-spine-', 'Spine ')] = (Number(r.In) || 0) + (Number(r.Out) || 0); });\nreturn [o];"
@@ -691,7 +691,7 @@
               "showFilters": true,
               "componentConfiguration": {
                 "apiConfiguration": {
-                  "api": ".namespace.node.srl.interface.statistics fields [ .namespace.node.name as \"Switch\", .namespace.node.srl.interface.name as \"Port\", in-discarded-packets as \"In discards\", out-discarded-packets as \"Out discards\", in-error-packets as \"In errors\", out-error-packets as \"Out errors\", in-fcs-error-packets as \"FCS errors\" ] where (.namespace.name = \"neocloud\" and (.namespace.node.name = \"rail-leaf-1\" or .namespace.node.name = \"rail-leaf-2\" or .namespace.node.name = \"rail-leaf-3\" or .namespace.node.name = \"rail-leaf-4\" or .namespace.node.name = \"rail-leaf-5\" or .namespace.node.name = \"rail-leaf-6\" or .namespace.node.name = \"rail-leaf-7\" or .namespace.node.name = \"rail-leaf-8\" or .namespace.node.name = \"ew-spine-1\" or .namespace.node.name = \"ew-spine-2\" or .namespace.node.name = \"ew-spine-3\" or .namespace.node.name = \"ew-spine-4\") and .namespace.node.srl.interface.name != \"mgmt0\" and (in-discarded-packets > 0 or out-discarded-packets > 0 or in-error-packets > 0 or out-error-packets > 0 or in-fcs-error-packets > 0)) order by [ in-discarded-packets descending ]",
+                  "api": ".namespace.node.srl.interface.statistics fields [ .namespace.node.name as \"Switch\", .namespace.node.srl.interface.name as \"Port\", in-discarded-packets as \"In discards\", out-discarded-packets as \"Out discards\", in-error-packets as \"In errors\", out-error-packets as \"Out errors\", in-fcs-error-packets as \"FCS errors\" ] where (.namespace.name = \"neocloud\" and (.namespace.node.name = \"rail-leaf-1\" or .namespace.node.name = \"rail-leaf-2\" or .namespace.node.name = \"rail-leaf-3\" or .namespace.node.name = \"rail-leaf-4\" or .namespace.node.name = \"ew-spine-1\" or .namespace.node.name = \"ew-spine-2\") and .namespace.node.srl.interface.name != \"mgmt0\" and (in-discarded-packets > 0 or out-discarded-packets > 0 or in-error-packets > 0 or out-error-packets > 0 or in-fcs-error-packets > 0)) order by [ in-discarded-packets descending ]",
                   "queryType": "eql",
                   "requestType": "get"
                 }
@@ -711,7 +711,7 @@
               "name": "",
               "type": "dashletDataView",
               "title": "Tenant isolation: which routing table knows which subnet",
-              "subtitle": "Frontend: per VRF, the tenant / shared / firewall subnets it holds and on how many switches. A tenant VRF holds its own subnet + shared services (+ internet for tenant1), never another tenant's",
+              "subtitle": "Frontend: per VRF, the tenant / shared subnets it holds and on how many switches. A tenant VRF holds its own subnet + shared services, never another tenant's (and no default route: no internet)",
               "width": 800,
               "height": 400,
               "parentFlexType": "row",
@@ -720,7 +720,7 @@
               "showFilters": true,
               "componentConfiguration": {
                 "apiConfiguration": {
-                  "api": ".namespace.node.srl.network-instance.route-table.ipv4-unicast.route fields [ .namespace.node.srl.network-instance.name as \"VRF\", ipv4-prefix as \"Subnet\", count(ipv4-prefix) as \"Switches\" ] where (.namespace.name = \"neocloud\" and .namespace.node.srl.network-instance.name != \"mgmt\" and .namespace.node.srl.network-instance.name != \"edge\" and (ipv4-prefix = \"100.100.100.0/24\" or ipv4-prefix = \"200.200.200.0/24\" or ipv4-prefix = \"10.10.10.0/24\" or ipv4-prefix = \"10.20.20.0/24\" or ipv4-prefix = \"203.0.113.128/26\" or ipv4-prefix = \"0.0.0.0/0\")) order by [ VRF ascending ]",
+                  "api": ".namespace.node.srl.network-instance.route-table.ipv4-unicast.route fields [ .namespace.node.srl.network-instance.name as \"VRF\", ipv4-prefix as \"Subnet\", count(ipv4-prefix) as \"Switches\" ] where (.namespace.name = \"neocloud\" and active = \"true\" and .namespace.node.srl.network-instance.name != \"mgmt\" and (ipv4-prefix = \"100.100.100.0/24\" or ipv4-prefix = \"200.200.200.0/24\" or ipv4-prefix = \"10.10.10.0/24\" or ipv4-prefix = \"10.20.20.0/24\" or ipv4-prefix = \"0.0.0.0/0\")) order by [ VRF ascending ]",
                   "queryType": "eql",
                   "requestType": "get"
                 }
@@ -840,7 +840,7 @@
               "name": "",
               "type": "dashletCount",
               "title": "All switches in sync",
-              "subtitle": "28 switches: frontend, GPU backend, border routers, DC2",
+              "subtitle": "12 switches: frontend fabric + GPU backend",
               "width": 300,
               "height": 200,
               "componentConfiguration": {
@@ -879,16 +879,16 @@
             },
             {
               "id": "dashletCount",
-              "uuid": "2290b9e1-1caa-5a87-92d1-439e62a657c7",
+              "uuid": "1a8e51a8-c144-594d-bf7f-ad8d66b1fc55",
               "name": "",
               "type": "dashletCount",
-              "title": "Frontend fabrics",
-              "subtitle": "Fabric frontend (DC1) + Fabric dc2",
+              "title": "Frontend fabric",
+              "subtitle": "Fabric frontend: 2 spines + 4 leaves",
               "width": 300,
               "height": 200,
               "componentConfiguration": {
                 "apiConfiguration": {
-                  "api": ".namespace.resources.cr.fabrics_eda_nokia_com.v1.fabric fields [ status.operationalState as \"State\" ] where (.namespace.name = \"neocloud\" and (name = \"frontend\" or name = \"dc2\"))",
+                  "api": ".namespace.resources.cr.fabrics_eda_nokia_com.v1.fabric fields [ status.operationalState as \"State\" ] where (.namespace.name = \"neocloud\" and name = \"frontend\")",
                   "queryType": "eql",
                   "requestType": "get"
                 },

@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # neocloud — GPU cloud (CSP) datacenter demo for Nokia EDA 26.8 (built on 26.8.2), EDA namespace neocloud.
-#   ./deploy.sh [--yes] [--phase] [P]   asks for the EDA URL, admin login, kubeconfig and (whole lab / phase ns) the SR Linux
-#                                       26.7 licence (lib/connect.sh), checks the target (preflight), then runs phase P
+#   ./deploy.sh [--yes] [--phase] [P]   asks for the EDA URL, admin login and kubeconfig (lib/connect.sh), checks the
+#                                       target (preflight), then runs phase P
 #   demo.py --cluster kind|talos neocloud deploy [--phase P]   build host: no questions (pinned mode, lib/connect.sh)
-#   phases: ns|users|topology|fabrics|backend|edge|vpcs|macsec|hosts|grafana|dashboard|monitoring|upgrade|verify|all
+#   phases: ns|users|topology|fabrics|backend|vpcs|hosts|grafana|dashboard|monitoring|upgrade|verify|all
 #           (+ netbox, twin: on request, only where netbox/ and twin/ exist; not part of the published bundle)
-# all (default) = ns -> users -> topology (skipped when the lab exists) -> fabrics -> backend -> edge -> vpcs
-#   -> macsec -> hosts -> grafana -> dashboard -> monitoring -> upgrade -> verify. Phases twin + netbox = on request only
+# all (default) = ns -> users -> topology (skipped when the same lab exists) -> fabrics -> backend -> vpcs -> hosts
+#   -> grafana -> dashboard -> monitoring -> upgrade -> verify. Phases twin + netbox = on request only
 #   (NetBox PARKED 2026-11-16, owner Q1 C: kept in netbox/, not deployed, not used).
-# DCI = ONE stretched EVPN domain over both DCs (owner 2026-11-12; replaced the 2026-11-10 hairpin hand-off, git 1f43b12):
-#   Fabric frontend owns the DCI ISLs ⇒ one Router + one BridgeDomain per tenant spans DC1 + DC2 (plan.md § ONE STRETCHED DOMAIN).
+# ONE datacenter since 2026-12-01 (owner): frontend Fabric 2 spines + 4 leaves, GPU Backend 2 spines + 4 rail leaves, no
+#   DC2 / DCI / MACsec, no border leaves / border routers / internet, no SR Linux licence (phases edge + macsec gone).
 # Every phase is idempotent except `topology`, which deletes + re-creates the lab (NetworkTopology is one-shot).
 set -uo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -28,7 +28,6 @@ while [ $# -gt 0 ]; do
   shift
 done
 PHASE="${PHASE:-all}"
-case "$PHASE" in all|ns) NC_NEED_LICENCE=yes ;; esac   # only phase ns loads the licence (lib/connect.sh asks for it)
 nc_connect deploy "$YES" || exit 1
 K="$KUBECTL"
 if [ "$NC_MODE" = interactive ]; then         # demo.py keeps its own log on the build host
@@ -62,24 +61,15 @@ wait_host_pods(){
 }
 
 phase_ns(){
-  log "PHASE ns — EDA namespace $NS (pools + NodeProfiles from eda), SR Linux 26.7 sim licence on NodeProfile srlinux-ghcr-26.7.1 (seeded copy)"
+  # switches use the namespace's BOOTSTRAP-SEEDED NodeProfile srlinux-ghcr-26.7.1 as it is (no licence since 2026-12-01:
+  # only the removed 7250 IXR-X1B needed one). WHY seeded, not a new NodeProfile (MEASURED 2026-11-02): on a re-created
+  # namespace the topology workflow did not see a kubectl-created NodeProfile for minutes (NT result Failed `load node
+  # profiles … resource not found`, 12 retries over 5 min), seeded copies resolve at once.
+  log "PHASE ns — EDA namespace $NS (pools + NodeProfiles from eda)"
   bootstrap_ns "$NS" eda || return 1
-  nc_licence_check || return 1
-  # licence = eda-system ConfigMap (where the seeded cx-srl-* licence CMs live; EDA 26.8.2 ships them EMPTY); value never printed
-  $K -n eda-system create configmap neocloud-srl-sim-license --from-file=license.key="$NEOCLOUD_LICENSE" \
-    --dry-run=client -o yaml | $K apply -f - >/dev/null || return 1
   # fabric ASNs = private 4-byte (owner Q14 A defaults); only this namespace's pool
   $K -n "$NS" patch indexallocationpool asn-pool --type merge \
     -p '{"spec":{"segments":[{"start":4200000100,"size":1000}]}}' >/dev/null || return 1
-  # licence on the namespace's BOOTSTRAP-SEEDED profile copy, not on a new NodeProfile. WHY (MEASURED 2026-11-02):
-  # on a re-created namespace the topology workflow did not see a kubectl-created NodeProfile for minutes
-  # (NT result Failed `load node profiles … resource not found`, 12 retries over 5 min), seeded copies resolve at
-  # once. The seeded copy lives in ns neocloud (dies with it); the eda-system seeded licence CMs stay untouched.
-  $K -n "$NS" patch nodeprofile srlinux-ghcr-26.7.1 --type merge -p '{"spec":{"license":"neocloud-srl-sim-license"}}' >/dev/null || return 1
-  for _ in $(seq 1 30); do
-    edactl_cmd -n "$NS" get nodeprofile srlinux-ghcr-26.7.1 -o yaml 2>/dev/null | grep -q "license: neocloud-srl-sim-license" && return 0; sleep 2
-  done
-  err "NodeProfile srlinux-ghcr-26.7.1: licence not committed by EDA"; return 1
 }
 
 wait_nt_record_gone(){  # a stale NetworkTopology workflow record turns the next create into a no-op
@@ -90,7 +80,7 @@ wait_nt_record_gone(){  # a stale NetworkTopology workflow record turns the next
 }
 
 phase_topology(){
-  log "PHASE topology — delete + create NetworkTopology neocloud ($N_SWITCHES switches, 53 ISLs, $N_HOSTS hosts)"
+  log "PHASE topology — delete + create NetworkTopology neocloud ($N_SWITCHES switches, 16 ISLs, $N_HOSTS hosts)"
   python3 "$HERE/topology/gen-topology.py" >/dev/null
   $K -n "$NS" delete backends.aifabrics.eda.nokia.com --all --ignore-not-found 2>/dev/null
   $K -n "$NS" delete networktopology neocloud --ignore-not-found
@@ -125,13 +115,9 @@ phase_topology(){
 }
 
 phase_fabrics(){
-  log "PHASE fabrics — Fabric frontend (DC1, 20 ISLs + 2 DCI) + Fabric dc2 (1 ISL): eBGP unnumbered IPv6 + eBGP EVPN"
+  log "PHASE fabrics — Fabric frontend (2 spines + 4 leaves, 8 ISLs): eBGP unnumbered IPv6 + eBGP EVPN"
   $K apply -f "$M/fabrics.yaml" || return 1
-  local f rc=0
-  for f in frontend dc2; do
-    wait_resource_field "$NS" fabrics.fabrics.eda.nokia.com/$f '{.status.operationalState}' Up 600 || rc=1
-  done
-  return $rc
+  wait_resource_field "$NS" fabrics.fabrics.eda.nokia.com/frontend '{.status.operationalState}' Up 600
 }
 
 phase_backend(){
@@ -140,71 +126,30 @@ phase_backend(){
   wait_resource_field "$NS" backends.aifabrics.eda.nokia.com/gpu-backend '{.status.operationalState}' Up 600
 }
 
-phase_edge(){
-  log "PHASE edge — leaking.yaml (who reaches what) + VirtualNetwork internet: border routers AS 64500 (VRF edge, full table, generated 0/0) + VRF internet on the DC1 border leaves (AS 64501, leaks 0/0 into tenant1)"
-  # leaking.yaml FIRST: every leak PrefixSet/Policy (edge.yaml + vpcs.yaml reference them; owner redesign 2026-11-12)
-  $K apply -f "$M/leaking.yaml" -f "$M/edge.yaml" || return 1
-  # ONE VirtualNetwork since 2026-11-10 (owner Q1 C; was edge + internet). Its 2 peers to the internet host come up
-  # only in phase hosts (FRR) ⇒ wait for existence here, for Up (minus those 2) in phase vpcs
-  local i; for i in $(seq 1 30); do edactl_cmd -n "$NS" get virtualnetworks internet >/dev/null 2>&1 && return 0; sleep 2; done; return 1
-}
-
 # vn_ok <vn>: the VirtualNetwork is Up. `exp` = per-VN number of subinterfaces allowed Down while Degraded (empty: none
 # expected; a single-active ES would need 1 per standby subinterface, which EDA reports Down).
 vn_ok(){ $K -n "$NS" get virtualnetworks.services.eda.nokia.com "$1" -o json 2>/dev/null | python3 -c '
 import json,sys
 exp={}   # no single-active ES in the lab ⇒ every VN must be Up
 s=json.load(sys.stdin).get("status",{}); n=sys.argv[1]; st=s.get("operationalState")
-import os
-pre={"internet":2} if os.environ.get("VN_PRE_HOSTS") else {}   # internet: 2 BR peers to the internet host, which runs FRR only after phase hosts
-oth=sum(v for k,v in s.items() if k.endswith("OperDown") and k not in ("numSubinterfacesOperDown","numBGPPeersOperDown"))
-oth+=max(0,s.get("numBGPPeersOperDown",0)-pre.get(n,0))
+oth=sum(v for k,v in s.items() if k.endswith("OperDown") and k != "numSubinterfacesOperDown")
 if st=="Up" or (st=="Degraded" and oth==0 and s.get("numSubinterfacesOperDown")==exp.get(n,0)): print("ok"); sys.exit(0)
 print(st); sys.exit(1)' "$1" >/dev/null; }
 
 phase_vpcs(){
-  log "PHASE vpcs — one VirtualNetwork per tenant, stretched over DC1 + DC2 (one EVPN domain): tenant1 100.100.100.0/24 (tenant2 = onboarded live by the demo, tenant-onboarding/), shared-services (DC1), route leaking (+ X1B ESI-label Configlet)"
-  # leak Policies = leaking.yaml, applied in phase edge
-  $K apply -f "$M/vpcs.yaml" || return 1
-  # X1B ESs (26.3.2 AND 26.7.1) stay down (no-esi-label) until the Configlet lands, and its Update fails until EDA has rendered
-  # the ESs (= the VPCs committed) ⇒ wait for the VirtualNetworks in EDA, then the Configlet, then Up (an ES exists
-  # as soon as its LAG does, checked live 2026-11-12; DC2's only ES = shared-service-2 since 2026-11-16)
+  log "PHASE vpcs — leaking.yaml (who reaches what) + one VirtualNetwork per VPC on the 4 frontend leaves: tenant1 100.100.100.0/24 (tenant2 = onboarded live by the demo, tenant-onboarding/), shared-services (storage + shared-service), route leaking"
+  # leaking.yaml FIRST: every leak PrefixSet/Policy (vpcs.yaml references them; owner redesign 2026-11-12)
+  $K apply -f "$M/leaking.yaml" -f "$M/vpcs.yaml" || return 1
   local vn rc=0
-  for _ in $(seq 1 45); do
-    edactl_cmd -n "$NS" get virtualnetworks tenant1 >/dev/null 2>&1 \
-      && edactl_cmd -n "$NS" get virtualnetworks shared-services >/dev/null 2>&1 && break; sleep 2
-  done
-  apply_wait "$M/esi-label.yaml" configlets dc2-esi-no-label || rc=1
-  for vn in tenant1 shared-services internet; do
-    # VN_PRE_HOSTS: the 2 internet-host peers in VN internet stay down until phase hosts ⇒ allowed
-    # here only; verify.sh uses the same function without it = strict
-    local i; for i in $(seq 1 60); do VN_PRE_HOSTS=1 vn_ok $vn && break; sleep 5; done
-    VN_PRE_HOSTS=1 vn_ok $vn && echo "  VirtualNetwork $vn ok" || { err "VirtualNetwork $vn not Up"; rc=1; }
+  for vn in tenant1 shared-services; do
+    local i; for i in $(seq 1 60); do vn_ok $vn && break; sleep 5; done
+    vn_ok $vn && echo "  VirtualNetwork $vn ok" || { err "VirtualNetwork $vn not Up"; rc=1; }
   done
   return $rc
 }
 
-phase_macsec(){
-  log "PHASE macsec — Configlet dci-macsec on the DCI ports (MACsec config present, admin-disabled; owner Q4 B)"
-  if ! $K -n "$NS" get secret neocloud-macsec-keys >/dev/null 2>&1; then
-    $K -n "$NS" create secret generic neocloud-macsec-keys \
-      --from-literal=cak="$(python3 -c 'import secrets; print(secrets.token_hex(32))')" \
-      --from-literal=ckn="$(python3 -c 'import secrets; print(secrets.token_hex(32))')" >/dev/null || return 1
-  fi
-  local cak ckn
-  cak=$($K -n "$NS" get secret neocloud-macsec-keys -o jsonpath='{.data.cak}' | base64 -d)
-  ckn=$($K -n "$NS" get secret neocloud-macsec-keys -o jsonpath='{.data.ckn}' | base64 -d)
-  # keys = hex only ⇒ plain sed substitution is safe (no envsubst needed on the deploying machine)
-  sed -e "s/\${CAK}/$cak/g" -e "s/\${CKN}/$ckn/g" "$M/macsec.yaml.tmpl" | $K apply -f - || return 1
-  local n
-  for _ in $(seq 1 30); do
-    edactl_cmd -n "$NS" get configlets dci-macsec >/dev/null 2>&1 && return 0; sleep 2
-  done
-  err "Configlet dci-macsec not committed"; return 1
-}
-
 phase_hosts(){
-  log "PHASE hosts — bonds + tenant VLANs, one VM (netns) per GPU from its tenant label (EDA /64 + frontend leg), internet router (FRR)"
+  log "PHASE hosts — bonds + tenant VLANs, one VM (netns) per GPU from its tenant label (EDA /64 + frontend leg)"
   KUBECTL="$K" bash "$HERE/hosts.sh"
 }
 
@@ -379,7 +324,6 @@ phase_verify(){
 case "$PHASE" in
   ns)       phase_ns ;;
   users)    phase_users ;;
-  macsec)   phase_macsec ;;
   hosts)    phase_hosts ;;
   verify)   phase_verify ;;
   grafana)  phase_grafana ;;
@@ -391,21 +335,21 @@ case "$PHASE" in
   topology) phase_topology ;;
   fabrics)  phase_fabrics ;;
   backend)  phase_backend ;;
-  edge)     phase_edge ;;
   vpcs)     phase_vpcs ;;
   all)
     phase_ns || exit 1
     phase_users || exit 1
-    if [ "$($K -n "$NS" get toponodes --no-headers 2>/dev/null | wc -l)" -ge "$N_SWITCHES" ]; then
+    # skip only when the live switches are EXACTLY the generated ones (WHY: a count check `-ge N` kept the old 28-switch
+    # lab after the 2026-12-01 shrink to 12)
+    if [ "$($K -n "$NS" get toponodes -o name 2>/dev/null | sed 's#.*/##' | sort | tr '\n' ' ')" = \
+         "$(python3 -c 'import sys,yaml; print(" ".join(sorted(n["name"] for n in yaml.safe_load(open(sys.argv[1]))["spec"]["nodes"])), end=" ")' "$HERE/topology/neocloud-topo.yaml")" ]; then
       log "topology already present — skipping (run --phase topology to rebuild)"
     else
       phase_topology || exit 1
     fi
     phase_fabrics || exit 1
     phase_backend || exit 1
-    phase_edge || exit 1
     phase_vpcs || exit 1
-    phase_macsec || exit 1
     phase_hosts || exit 1
     phase_grafana || exit 1
     phase_dashboard || exit 1

@@ -3,7 +3,9 @@
 #   Artifact srlinux-ghcr-26.7.2 (eda-system, repo schemaprofiles) = Nokia's published YANG schema profile
 #     github.com/nokia-eda/schema-profiles release nokia-srl-26.7.2 (asset srlinux-26.7.2-519.zip; release listed 2026-11-09)
 #   NodeProfile srlinux-ghcr-26.7.2 (ns neocloud) = the ns copy of srlinux-ghcr-26.7.1 with image/version/yang swapped;
-#     license neocloud-srl-sim-license (X1B: SRL_26_7_* scope covers 26.7.2). `images` MUST have an entry: the bootstrap
+#     license cx-srl-26-7-1-ghcr-license = EDA's EMPTY seeded licence (no licence needed since 2026-12-01, no X1B; EDA seeds
+#     no cx-srl-26-7-2-* CM; a missing CM ⇒ CX "failed to fetch license", pods never swapped, tranche hangs forever,
+#     measured 2026-12-01). `images` MUST have an entry: the bootstrap
 #     Init intent reads images[0] (without it: "init-base … srl.py line 34 get_bootstrap_cfg IndexError", whole
 #     tranche rejected, 2026-11-09); on CX nothing downloads it (the swap = the sim pod's containerImage). No llmDb.
 apiVersion: artifacts.eda.nokia.com/v1
@@ -27,7 +29,7 @@ spec:
     managementPoolv4: ipv4-mgmt-pool
   imagePullSecret: core
   images: [ { image: _base_/srlimages/srlinux-26.7.2-519, imageMd5: _base_/srlimages/srlinux-26.7.2-519-md5 } ]
-  license: neocloud-srl-sim-license
+  license: cx-srl-26-7-1-ghcr-license
   nodeUser: admin
   onboardingPassword: NokiaSrl1!
   onboardingUsername: admin

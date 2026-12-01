@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# neocloud — move the WHOLE fabric (28 switches) to another SR Linux release with ONE DeployImagePipeline
+# neocloud — move the WHOLE fabric (12 switches) to another SR Linux release with ONE DeployImagePipeline
 # (owner 2026-11-09 Q5: "full fabric downgrade and upgrade ... split into redundant halves, minimal traffic impact").
 #   bash upgrade/run.sh 26.7.2      # upgrade   (26.7.1 -> 26.7.2)
 #   bash upgrade/run.sh 26.7.1      # downgrade (back)
 # = what the presenter does in the GUI: Workflows -> Deploy Image Pipeline -> Create, Node Profile
 #   srlinux-ghcr-<ver>, tranches tranche-a (upgrade-group=a) then tranche-b (upgrade-group=b), no canary.
-# Each tranche = one transaction (TopoNode nodeProfile + version) ⇒ one run of neocloud-upgrade-pipeline over its 14
+# Each tranche = one transaction (TopoNode nodeProfile + version) ⇒ one run of neocloud-upgrade-pipeline over its 6
 # switches in parallel. Starts upgrade/traffic.py first (unless TRAFFIC=0) and prints its report + gaps at the end.
 # Prints every 20 s: workflow state, versions per tranche, newest pipeline runners.
 set -uo pipefail

@@ -74,6 +74,6 @@ locals {
       removed = [for l in setsubtract(compact(split("\n", try(d.before.data, ""))), compact(split("\n", try(d.after.data, "")))) : trimspace(l)]
     }
   }
-  preview_nodes = [for n in distinct(compact([local.first_gpu == "" ? "" : "rail-leaf-${local.gpu_ports[local.first_gpu].gpu}", "leaf-7"])) : n if contains(local.dry_nodes, n)]
+  preview_nodes = [for n in distinct(compact([local.first_gpu == "" ? "" : "rail-leaf-${local.gpu_ports[local.first_gpu].gpu}", "leaf-3"])) : n if contains(local.dry_nodes, n)]
   dry_run_ok    = local.preview ? data.core-v1_transaction_summary_result.dry_run[0].success == true : true
 }

@@ -21,7 +21,7 @@ locals {
       tenant = lookup(l, "backend", "")
     } if lookup(l, "role", "") == "gpu"
   }
-  # stable order = GPU Server 1..4, GPU 1..8 (sort key "SS-GG|name"). Already ours first, then free ones ⇒ a re-plan
+  # stable order = GPU Server 1..4, GPU 1..4 (sort key "SS-GG|name"). Already ours first, then free ones ⇒ a re-plan
   # after the apply picks the same GPUs (they now carry our label) ⇒ no churn; gpus = 6 after 4 = same 4 + next 2 free.
   key       = { for n, p in local.gpu_ports : n => format("%02d-%02d|%s", p.server, p.gpu, n) }
   mine      = [for k in sort([for n, p in local.gpu_ports : local.key[n] if p.tenant == var.tenant]) : split("|", k)[1]]

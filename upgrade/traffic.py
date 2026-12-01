@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
 """neocloud — traffic matrix for the fabric upgrade/downgrade (owner 2026-11-09 Q5: "minimal traffic impact").
 
-9 flows at baseline, 11 with tenant2 onboarded (its 2 flows start only when their GPUs carry backend=tenant2, read live
+6 flows at baseline, 8 with tenant2 onboarded (its 2 flows start only when their GPUs carry backend=tenant2, read live
 at start; 2026-11-17), 10 pings/s each, chosen among paths that SHOULD work (neocloud isolates tenants on purpose, so an all-pairs
 mesh would be mostly 'loss' by design). Each ping runs INSIDE the source simulator (iputils ping -D -O: timestamped
 replies + "no answer yet" lines) and writes /tmp/nbup-<flow>.log there; this script only starts, reads and stops them.
+ONE datacenter since 2026-12-01 (owner): the DCI, internet and fw-1 flows are gone (last in git 5f023db).
 
   traffic.py start            start all flows (restarts any running)
   traffic.py watch [-i 1]     live table (refresh every second, owner 2026-11-17): lost so far, longest gap, last reply age (Ctrl-C leaves the pings running)
   traffic.py report [--json]  per-flow sent / lost / longest gap + every gap with its UTC time (attribute to tranches)
   traffic.py stop             report, then stop the pings
 
-Expected during an upgrade (R5-Q2 A): frontend, DCI, shared services, internet = short blips at most (dual-homed
+Expected during an upgrade (R5-Q2 A): frontend + shared services = short blips at most (dual-homed
 servers are moved to the partner leaf before each swap); GPU backend flows whose rail is in the running tranche go
 DARK for that tranche (single-homed GPU NICs; real life: the scheduler drains those GPUs' jobs first).
 """
@@ -30,26 +31,20 @@ K = _kubectl(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # id, source sim, netns (GPU VM) or "", ping args, what it proves, upgrade tranche that takes it offline (or ""),
 # [optional] GPU Interfaces that must carry backend=tenant2 (else the flow is skipped: tenant2 = onboarded by the demo only)
 FLOWS = [
-    # one subnet per tenant since 2026-11-12: tenant1 100.100.100.0/24 (internet), tenant2 200.200.200.0/24; shared-services
-    # ip-vrf = storage 10.10.10.0/24 + shared-service 10.20.20.0/24, stretched to DC2 (shared-service-2) since 2026-11-16;
-    # fw-1 = VRF internet 203.0.113.130 since 2026-11-16 ⇒ tenant frontend endpoints = the GPU VMs' frontend legs
-    # (gpu-server-2: GPU 1-4 tenant1, 5-8 tenant2 when onboarded)
-    ("dci-shared", "shared-service-2", "", "10.20.20.10",                   "DC2 shared-service-2 -> DC1 shared-service (L2 over the DCI)", ""),
-    ("dci-storage","shared-service-2", "", "10.10.10.11",                   "DC2 shared-service-2 -> storage-1 (routed in shared-services)", ""),
-    ("storage",    "storage-1",    "",     "10.10.10.12",                   "storage-1 -> storage-2 (leaf-3/4 -> 5/6, L2)", ""),
+    # one subnet per tenant since 2026-11-12: tenant1 100.100.100.0/24, tenant2 200.200.200.0/24; shared-services ip-vrf =
+    # storage 10.10.10.0/24 + shared-service 10.20.20.0/24 (all on leaf-1/2 since 2026-12-01) ⇒ tenant frontend endpoints =
+    # the GPU VMs' frontend legs (leaf-3/4); baseline tenant1 = GPU 1-4 of servers 1 + 2, tenant2 (onboarded) = server 3
+    ("storage",    "storage-1",    "",     "10.10.10.12",                   "storage-1 -> storage-2 (leaf-1/2, L2)", ""),
     ("shared-svc", "storage-1",    "",     "10.20.20.10",                   "storage -> shared-service (routed inside VRF shared-services)", ""),
-    ("shared-t1",  "gpu-server-1", "gpu3", "10.10.10.11",                   "tenant1 GPU 3 frontend leg -> storage-1 (route leaking)", ""),
-    ("shared-t2",  "gpu-server-2", "gpu5", "10.10.10.12",                   "tenant2 GPU 5 frontend leg -> storage-2 (route leaking)", "",
-     ["rail-leaf-5-ethernet-1-2"]),
-    # internet flows start on the tenant side: the internet router runs FRR (busybox ping, no -D/-O); same path both ways
-    ("inet-fw",    "fw-1",         "",     "198.51.100.1",                  "fw-1 (VRF internet, svc-leaf) -> internet (EVPN -> BL -> BR1/BR2)", ""),
-    ("inet-t1b",   "gpu-server-1", "gpu1", "192.0.2.1",                     "tenant1 GPU 1 of server 1 -> internet, second prefix", ""),
-    ("gpu-fe",     "gpu-server-1", "gpu2", "203.0.113.130",                 "tenant1 GPU 2 of server 1 (leaf-7/8) -> fw-1 (VRF internet, svc-leaf)", ""),
+    ("shared-t1",  "gpu-server-1", "gpu3", "10.10.10.11",                   "tenant1 GPU 3 of server 1 -> storage-1 (leaf-3/4 -> 1/2, route leaking)", ""),
+    ("shared-t1b", "gpu-server-2", "gpu2", "10.20.20.10",                   "tenant1 GPU 2 of server 2 -> shared-service (route leaking)", ""),
+    ("gpu-fe",     "gpu-server-1", "gpu2", "100.100.100.121",               "tenant1 frontend: GPU 2 of server 1 -> GPU 1 of server 2", ""),
     ("be-t1",      "gpu-server-2", "gpu1", "-6 fd00:100:201:1::2",          "backend tenant1 rail 1 -> rail 2 (E/W spines)", "a"),
-    # tenant2 with 4 GPUs = GPU 5-8 of GPU Server 2 (Terraform / GUI files) ⇒ GPU 5 -> GPU 6 of the same server (was server 3
-    # GPU 6 = never booked by the demo ⇒ 100 % loss, found 2026-11-17)
-    ("be-t2",      "gpu-server-2", "gpu5", "-6 fd00:100:601:2::2",          "backend tenant2 rail 5 -> rail 6", "b",
-     ["rail-leaf-5-ethernet-1-2", "rail-leaf-6-ethernet-1-2"]),
+    # tenant2 with 4 GPUs = GPU 1-4 of GPU Server 3 (Terraform / GUI files; with route leaking for shared-t2)
+    ("shared-t2",  "gpu-server-3", "gpu1", "10.10.10.12",                   "tenant2 GPU 1 of server 3 -> storage-2 (route leaking)", "",
+     ["rail-leaf-1-ethernet-1-3"]),
+    ("be-t2",      "gpu-server-3", "gpu3", "-6 fd00:100:401:3::2",          "backend tenant2 rail 3 -> rail 4", "b",
+     ["rail-leaf-3-ethernet-1-3", "rail-leaf-4-ethernet-1-3"]),
 ]
 LOG = "/tmp/nbup-{}.log"
 NOLOG = "__nbup_nolog__"

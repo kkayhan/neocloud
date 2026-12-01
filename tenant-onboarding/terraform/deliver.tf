@@ -1,5 +1,5 @@
 # ---- terraform apply = deliver the change, one of two ways (owner Q6 2026-11-12) ------------------------------------
-# a change of the network part (subnet, internet) = a new hash ⇒ its transaction is reverted and a new one committed
+# a change of the network part (subnet, VLAN) = a new hash ⇒ its transaction is reverted and a new one committed
 # (core-v1_transaction has no in-place update: its Update sends nothing, provider v1.3.0). GPUs: one transaction each.
 resource "terraform_data" "change_network" {
   input = sha256(local.json.network)

@@ -20,4 +20,4 @@ VARS
 printf '# written by terraform/setup.sh %s — local only (git-ignored)\neda_url = "%s"\n' "$(date -u +%FT%TZ)" "$EDA_URL" > ../brownfield/terraform.tfvars
 terraform init -input=false
 terraform -chdir=../brownfield init -input=false >/dev/null && echo "brownfield: initialised"
-echo "ready: terraform plan · terraform apply · terraform destroy   (knobs: -var gpus=2 -var internet=true -var delivery=merge-request)"
+echo "ready: terraform plan · terraform apply · terraform destroy   (knobs: -var gpus=2 -var delivery=merge-request)"

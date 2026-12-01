@@ -9,10 +9,8 @@ metadata:
   namespace: eda-system
 spec:
   uiName: NeoCloud tiers
-  uiDescription: Border routers on top, spines, then leaves and border leaves.
+  uiDescription: Spines on top, leaves below.
   tierSelectors:
-    - { nodeSelector: [ role=border-router ], tier: 1 }
-    - { nodeSelector: [ role=spine ], tier: 2 }
-    - { nodeSelector: [ role=borderleaf ], tier: 3 }
-    - { nodeSelector: [ role=leaf ], tier: 3 }
-    - { tier: 3 }
+    - { nodeSelector: [ role=spine ], tier: 1 }
+    - { nodeSelector: [ role=leaf ], tier: 2 }
+    - { tier: 2 }

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# neocloud — reset the tenant onboarding demo to the baseline (tenant1 only, 20 free GPUs), whatever made tenant2:
+# neocloud — reset the tenant onboarding demo to the baseline (tenant1 only, 8 free GPUs), whatever made tenant2:
 #   1 Terraform state present        ⇒ terraform destroy (GPU releases + EDA revert of the network transaction)
 #   2 tenant2 objects still present ⇒ GUI act or a merged merge request: delete tenant2's own objects, put the shared
-#     objects back to the repo baseline (backend.yaml, leaking.yaml, edge.yaml), remove the backend=tenant2 GPU labels
+#     objects back to the repo baseline (backend.yaml, leaking.yaml), remove the backend=tenant2 GPU labels
 #   3 the tenant login (cluster-wide EDA user / group / cluster role; the namespace role is deleted with step 2)
 #   4 server side: hosts.sh parks the released GPU pods · brownfield folder forgets tenant1 (never destroys it)
 #   bash tenant-onboarding/demo-reset.sh                 reset the demo on a running lab
@@ -32,10 +32,10 @@ elif $K -n $NS get virtualnetworks.services.eda.nokia.com tenant2 >/dev/null 2>&
    $K -n $NS get policys.routingpolicies.eda.nokia.com leak-tenant2-export >/dev/null 2>&1 || \
    $K -n $NS get policys.routingpolicies.eda.nokia.com leak-tenant2-import >/dev/null 2>&1 || \
    [ "$($K -n $NS get backends.aifabrics.eda.nokia.com gpu-backend -o jsonpath='{.spec.gpuIsolationGroups[*].name}' 2>/dev/null)" != tenant1 ] || \
-   $K -n $NS get policys.routingpolicies.eda.nokia.com leak-shared-import leak-internet-import -o jsonpath='{.items[*].spec.statements[*].name}' 2>/dev/null | grep -qw tenant2 || \
+   $K -n $NS get policys.routingpolicies.eda.nokia.com leak-shared-import -o jsonpath='{.spec.statements[*].name}' 2>/dev/null | grep -qw tenant2 || \
    [ -n "$($K -n $NS get interfaces.interfaces.eda.nokia.com -l role=gpu,backend=tenant2 -o name 2>/dev/null)" ]; then
   $K -n $NS delete virtualnetworks.services.eda.nokia.com tenant2 --ignore-not-found
-  $K apply -f "$M/backend.yaml" -f "$M/leaking.yaml" -f "$M/edge.yaml" 2>&1 | grep -vE 'unchanged|^Warning: resource .* last-applied-configuration'
+  $K apply -f "$M/backend.yaml" -f "$M/leaking.yaml" 2>&1 | grep -vE 'unchanged|^Warning: resource .* last-applied-configuration'
   $K -n $NS delete policys.routingpolicies.eda.nokia.com leak-tenant2-export leak-tenant2-import --ignore-not-found
   $K -n $NS delete prefixsets.routingpolicies.eda.nokia.com tenant2-subnet --ignore-not-found
   for i in $($K -n $NS get interfaces.interfaces.eda.nokia.com -l role=gpu,backend=tenant2 -o name); do $K -n $NS label "$i" backend-; done

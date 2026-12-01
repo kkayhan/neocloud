@@ -1,4 +1,4 @@
-# neocloud — which EDA and which Kubernetes cluster the scripts talk to, and the SR Linux simulator licence.
+# neocloud — which EDA and which Kubernetes cluster the scripts talk to.
 # Sourced (BEFORE lib/common.sh) by deploy.sh and destroy.sh (nc_connect) and by every other tool (nc_resolve).
 #
 # Two doors into the same EDA, and both must point at the SAME one:
@@ -6,10 +6,9 @@
 #   kubectl  (kubeconfig)         everything else: the lab objects, edactl inside EDA's toolbox pod, the network
 #                                 inside the simulated hosts, the Grafana dashboard's Prometheus + Grafana
 #
-# interactive (default)  asks for the EDA URL or IP, the EDA admin user + password, the kubeconfig file and its context,
-#                        and (deploy of the whole lab or phase ns) the SR Linux 26.7 licence file. Any answer can come
-#                        from the environment instead: EDA_URL, EDA_ADMIN_USER, EDA_ADMIN_PASSWORD, NC_KUBECONFIG,
-#                        NC_CONTEXT, NEOCLOUD_LICENSE (+ --yes = no confirmation) => unattended runs.
+# interactive (default)  asks for the EDA URL or IP, the EDA admin user + password, the kubeconfig file and its context.
+#                        Any answer can come from the environment instead: EDA_URL, EDA_ADMIN_USER, EDA_ADMIN_PASSWORD,
+#                        NC_KUBECONFIG, NC_CONTEXT (+ --yes = no confirmation) => unattended runs.
 # pinned                 EDA_CLUSTER set (a dispatcher that also sets KUBECONFIG), or KUBECTL + EDA_URL both set: no questions;
 #                        EDA_URL from env (else https://$EXT_DOMAIN_NAME), admin login from env, else admin / admin.
 # Keycloak (EDA's login server) master admin = admin / admin, the EDA install default (KC_MASTER_USER /
@@ -19,16 +18,16 @@
 # kubeconfig + context, so every tool (hosts.sh, verify.sh, neocloud-ssh, traffic/, upgrade/, tenant-onboarding/ ...)
 # reaches the same EDA later without asking.
 #
-# WHY a licence: 6 of the 28 switches are 7250 IXR-X1B, a licensed platform in EDA's simulator. EDA ships an EMPTY
-# licence for every SR Linux release (ConfigMaps eda-system/cx-srl-*-license, 0 bytes, EDA 26.8.2), so without the
-# user's own SR Linux 26.7 licence those switches abort at boot. The 7220 IXR models run without one.
+# NO licence since 2026-12-01 (owner Q4 "Drop it"): every switch is a 7220 IXR, which EDA's simulator runs without one.
+# The SR Linux 26.7 licence was for the six 7250 IXR-X1B (border leaves, border routers, DC2), removed that day; EDA ships
+# an EMPTY licence for every SR Linux release (ConfigMaps eda-system/cx-srl-*-license, 0 bytes, EDA 26.8.2).
 
 NC_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 NC_STATE="$NC_ROOT/.state"
 NC_CALLER_KUBECTL="${KUBECTL:-}"          # captured before lib/common.sh defaults KUBECTL to plain kubectl
 NC_MODE=interactive
 NC_NS=neocloud
-NC_NEED_CPU=15 NC_NEED_GIB=42               # pod requests of the lab: 41 pods (38 simulators + Prometheus, Grafana, alert receiver) = 15.2 CPU / 42.2 GiB, measured Kind 2026-11-27
+NC_NEED_CPU=8 NC_NEED_GIB=20                # pod requests of the lab: 22 pods (19 simulators + Prometheus, Grafana, alert receiver) = 7.6 CPU / 20.1 GiB, measured Kind 2026-12-01 (12 switches; 28-switch lab: 15.2 / 42.2)
 
 nc_saved(){  # nc_saved KEY: value saved by an earlier run ("" when none)
   [ -f "$NC_STATE/connection.env" ] || return 0
@@ -83,8 +82,8 @@ nc_write_state(){  # nc_write_state <kubectl binary> <kubeconfig|""> <context|""
   } > "$NC_STATE/kubectl.new" && chmod 755 "$NC_STATE/kubectl.new" && mv "$NC_STATE/kubectl.new" "$NC_STATE/kubectl"
   {
     echo "# neocloud connection (written $(date -u +%FT%TZ)); no password is stored"
-    printf 'EDA_URL=%q\nEDA_ADMIN_USER=%q\nNC_KUBECONFIG=%q\nNC_CONTEXT=%q\nNEOCLOUD_LICENSE=%q\n' \
-      "$EDA_URL" "$EDA_ADMIN_USER" "$kc" "$ctx" "${NEOCLOUD_LICENSE:-$(nc_saved NEOCLOUD_LICENSE)}"
+    printf 'EDA_URL=%q\nEDA_ADMIN_USER=%q\nNC_KUBECONFIG=%q\nNC_CONTEXT=%q\n' \
+      "$EDA_URL" "$EDA_ADMIN_USER" "$kc" "$ctx"
   } > "$NC_STATE/connection.env"
 }
 
@@ -96,7 +95,6 @@ nc_connect_pinned(){
   [ -n "${EDA_URL:-}" ] || { err "EDA_URL is not set (pinned mode: KUBECTL or EDA_CLUSTER given)"; return 1; }
   EDA_URL=$(nc_norm_url "$EDA_URL")
   EDA_ADMIN_USER="${EDA_ADMIN_USER:-admin}" EDA_ADMIN_PASSWORD="${EDA_ADMIN_PASSWORD:-admin}"
-  NEOCLOUD_LICENSE="${NEOCLOUD_LICENSE:-$(nc_saved NEOCLOUD_LICENSE)}"
   # the saved wrapper must keep working outside this run: resolve the binary and pin KUBECONFIG + context
   read -ra kw <<<"$KUBECTL"
   bin=$(command -v "${kw[0]}") || { err "kubectl '${kw[0]}' not found"; return 1; }
@@ -107,7 +105,7 @@ nc_connect_pinned(){
     mkdir -p "$NC_STATE"
     { echo '#!/usr/bin/env bash'; printf 'exec'; printf ' %q' "$bin" "${kw[@]:1}"; echo ' "$@"'; } > "$NC_STATE/kubectl"
     chmod 755 "$NC_STATE/kubectl"
-    printf 'EDA_URL=%q\nEDA_ADMIN_USER=%q\nNEOCLOUD_LICENSE=%q\n' "$EDA_URL" "$EDA_ADMIN_USER" "$NEOCLOUD_LICENSE" > "$NC_STATE/connection.env"
+    printf 'EDA_URL=%q\nEDA_ADMIN_USER=%q\n' "$EDA_URL" "$EDA_ADMIN_USER" > "$NC_STATE/connection.env"
     KUBECTL="$NC_STATE/kubectl"
     return 0
   fi
@@ -154,26 +152,9 @@ nc_connect_interactive(){
       [[ " ${list[*]} " == *" $ctx "* ]] || { err "context '$ctx' is not in $kc"; return 1; }
     fi
   fi
-  if [ "${NC_NEED_LICENCE:-}" = yes ] && [ -z "${NEOCLOUD_LICENSE:-}" ]; then
-    echo "The 6 border switches (7250 IXR-X1B) need your own SR Linux 26.7 licence file: EDA's simulator ships none."
-    nc_ask NEOCLOUD_LICENSE "SR Linux 26.7 licence file" "$(nc_saved NEOCLOUD_LICENSE)" || return 1
-  fi
-  NEOCLOUD_LICENSE="${NEOCLOUD_LICENSE:-}"; NEOCLOUD_LICENSE="${NEOCLOUD_LICENSE/#\~/$HOME}"   # destroy never asks: may be unset (set -u)
-  [ -n "$NEOCLOUD_LICENSE" ] && [ -f "$NEOCLOUD_LICENSE" ] && NEOCLOUD_LICENSE=$(readlink -f "$NEOCLOUD_LICENSE")
   nc_write_state "$kb" "$kc" "$ctx"
   KUBECTL="$NC_STATE/kubectl"
   NC_CTX_SHOWN="$ctx ($kc)"
-}
-
-nc_licence_check(){  # the licence file exists, is not empty and names SR Linux 26.7 (its content is never printed)
-  local f="${NEOCLOUD_LICENSE:-}"
-  [ -n "$f" ] || { err "no SR Linux 26.7 licence file given (NEOCLOUD_LICENSE): the 7250 IXR-X1B switches cannot boot without it"; return 1; }
-  [ -s "$f" ] || { err "licence file '$f' is missing or empty"; return 1; }
-  if grep -qE 'SRL_26_7|SRL_26_\*|SRL_\*' "$f"; then
-    echo "  SR Linux licence: $f (covers SR Linux 26.7)"
-  else
-    warn "licence file '$f' does not name SR Linux 26.7 (SRL_26_7_*): the X1B switches may abort at boot"
-  fi
 }
 
 nc_preflight(){  # nc_preflight deploy|destroy: is everything there? (fails hard only on what would break the run)
@@ -213,7 +194,6 @@ nc_preflight(){  # nc_preflight deploy|destroy: is everything there? (fails hard
         err "${label//-/ } app missing and catalog eda-catalog-builtin-apps not found: install it from the EDA Store"; rc=1
       fi
     done
-    if [ "${NC_NEED_LICENCE:-}" = yes ]; then nc_licence_check || rc=1; fi
     cap=$($KUBECTL get nodes -o jsonpath='{range .items[*]}{.status.allocatable.cpu}{" "}{.status.allocatable.memory}{"\n"}{end}' 2>/dev/null \
       | python3 -c '
 import sys
@@ -256,10 +236,10 @@ nc_connect(){  # nc_connect deploy|destroy [yes]: settle the connection, preflig
   else
     nc_connect_interactive || return 1
   fi
-  export KUBECTL EDA_URL EDA_ADMIN_USER EDA_ADMIN_PASSWORD NEOCLOUD_LICENSE
+  export KUBECTL EDA_URL EDA_ADMIN_USER EDA_ADMIN_PASSWORD
   nc_preflight "$1" || return 1
   if [ "$1" = deploy ]; then
-    nc_confirm "This builds the neocloud demo in EDA namespace '$NC_NS' on $EDA_URL (28 simulated switches, 10 simulated hosts, a Grafana dashboard; 8 to 10 minutes from scratch)." "${2:-}"
+    nc_confirm "This builds the neocloud demo in EDA namespace '$NC_NS' on $EDA_URL (12 simulated switches, 7 simulated hosts, a Grafana dashboard; about 6 minutes from scratch)." "${2:-}"
   else
     nc_confirm "This DELETES EDA namespace '$NC_NS' on $EDA_URL with everything in it, plus the demo's EDA user 'terraform', GUI dashboard, Grafana proxy and Exports." "${2:-}"
   fi

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # neocloud — remove the whole lab: Backend, NetworkTopology, the EDA namespace (switches, hosts, pools,
-# every service object), plus the eda-system objects the lab owns (licence ConfigMap, topology grouping,
+# every service object), plus the eda-system objects the lab owns (topology grouping,
 # dashboard HttpProxy neocloud-grafana + Export CRs neocloud-*, upgrade pipeline), the EDA GUI dashboards + navigation
 # panel and the EDA user terraform. Kept: the Prometheus exporter + notifiers apps (others may use them), files on disk.
 #   ./destroy.sh [--yes]                            asks for the EDA URL, admin login, kubeconfig (saved answers = defaults)
@@ -46,9 +46,9 @@ $K -n "$NS" delete backends.aifabrics.eda.nokia.com --all --ignore-not-found 2>/
 log "delete NetworkTopologies in $NS (a stale workflow record makes the next create of the same name a no-op)"
 $K -n "$NS" delete networktopologies.topologies.eda.nokia.com --all --ignore-not-found 2>/dev/null
 
-log "delete eda-system objects of the lab: licence ConfigMap, topology grouping, dashboard HttpProxy + Export CRs"
+log "delete eda-system objects of the lab: topology grouping, dashboard HttpProxy + Export CRs"
 log "  (Grafana/Prometheus pods go with ns $NS)"
-$K -n eda-system delete configmap neocloud-srl-sim-license --ignore-not-found
+$K -n eda-system delete configmap neocloud-srl-sim-license --ignore-not-found   # SR Linux licence of deploys before 2026-12-01 (X1B era)
 $K -n eda-system delete httpproxy neocloud-grafana --ignore-not-found
 python3 "$HERE/dashboards/neocloud_ops.py" remove || true   # EDA GUI dashboard NeoCloud Operations (shared user storage)
 python3 "$HERE/dashboards/neocloud_lookup.py" remove || true   # EDA GUI dashboard NeoCloud Lookup

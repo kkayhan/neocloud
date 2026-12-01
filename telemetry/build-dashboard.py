@@ -7,23 +7,20 @@ similar to what we have for aifabric". House style (telemetry-stack §0): white 
 icons, every link split into two directional halves (arrow + live rate pill), port dots = oper-state.
 Primitives copied from eda/scenarios/aifabric/telemetry/build-dashboard.py.
 
-What is drawn (topology/gen-topology.py = the port plan):
-  edge      internet (AS 64510) -> border-router-1/2 e1-4; BR1 <-> BR2 e1-3; BR-N e1-1/2 -> border-leaf-1/2 e1-3/4
-  DC1       ns-spine-N e1-1/2 border leaves, e1-3/4 svc-leaf-1/2, e1-5..10 leaf-3..8 (leaf side e1-31/32,
-            border-leaf side e1-1/2)                                                   20 ISLs, rate pills
-  DC2       dc2-border-leaf-1/2 (ISL e1-6), DCI border-leaf-N e1-5 <-> dc2-border-leaf-N e1-5 (MACsec Configlet)
-  hosts     ESI-LAG pairs, colour only (no pills): fw-1 svc-leaf-1/2 e1-1, shared-service svc-leaf-1/2 e1-2,
-            storage-1 leaf-3/4 e1-1, storage-2 leaf-5/6 e1-1, gpu-server-1..4 leaf-7/8 e1-1..4, shared-service-2 dc2-border-leaf e1-7
-            (owner 2026-11-12: compute-1..3 + storage-3 removed, storage + shared-service = VRF shared-services)
-  backend   rail-leaf-R e1-61..64 -> ew-spine-1..4 e1-R (32 ISLs) and rail-leaf-R e1-S -> gpu-server-S ethR (32 GPU NICs),
-            colour only; per E/W spine one pill pair = sum of its 8 ISLs per direction. Drawn mirrored BELOW the
+What is drawn (topology/gen-topology.py = the port plan; ONE datacenter since 2026-12-01, owner: no DC2, no border
+leaves / border routers / internet, last 28-switch drawing in git 5f023db):
+  frontend  ns-spine-N e1-L -> leaf-L (L = 1..4, leaf side e1-31/32)                          8 ISLs, rate pills
+  hosts     ESI-LAG pairs, colour only (no pills): storage-1 / storage-2 / shared-service leaf-1/2 e1-1/2/3,
+            gpu-server-1..4 leaf-3/4 e1-1..4 (bond eth5/eth6)
+  backend   rail-leaf-R e1-61/62 -> ew-spine-1/2 e1-R (8 ISLs) and rail-leaf-R e1-S -> gpu-server-S ethR (16 GPU NICs),
+            colour only; per E/W spine one pill pair = sum of its 4 ISLs per direction. Drawn mirrored BELOW the
             GPU servers (frontend above the servers, backend below them).
 Hosts are Linux sims without metrics => every host cable binds to the SWITCH port:
 switch->host = switch :out, host->switch = switch :in, host-side dot = switch oper-state.
-Host VPC colours are static (= the `frontend` labels of gen-topology.py FE_HOSTS): green shared-services, teal internet (fw-1);
+Host VPC colours are static (= the `frontend` labels of gen-topology.py FE_HOSTS): green shared-services;
 blue tenant1 / orange tenant2 = GPU tiles.
 GPU servers (owner 2026-11-02: "GPU Server N" + "multitenancy at GPU/NIC level similar to aifabric ... use labels"):
-neutral card "GPU Server N" + 8 LIVE GPU tiles (GPU G = NIC ethG = rail G): tile fill + tenant pill = the `backend` label of
+neutral card "GPU Server N" + 4 LIVE GPU tiles (GPU G = NIC ethG = rail G): tile fill + tenant pill = the `backend` label of
 the GPU's rail Interface (Export neocloud-tenant, resource mode; tenant1 | tenant2 | free), legend = live GPU count per tenant.
 
 Usage: python3 telemetry/build-dashboard.py            (deploy: bash deploy.sh --phase grafana)
@@ -46,57 +43,44 @@ DS = {"type": "prometheus", "uid": "neocloud-prom"}
 FONT = "Inter,Segoe UI,Helvetica,Arial,sans-serif"
 
 # ---- canvas / palette -------------------------------------------------------
-W, H = 2460, 1370
+W, H = 1680, 1130
 INK, MUTED = "#0f172a", "#64748b"
-C_SPINE, C_LEAF, C_BL, C_BR, C_INET = "#2c3e50", "#e67e22", "#16a085", "#8e44ad", "#0e7490"
-TEN = {"1": ("#dbeafe", "#2563eb"), "2": ("#ffedd5", "#ea580c"), "i": ("#cffafe", "#0e7490"), "s": ("#dcfce7", "#16a34a"), None: ("#f1f5f9", "#94a3b8")}
+C_SPINE, C_LEAF = "#2c3e50", "#e67e22"
+TEN = {"1": ("#dbeafe", "#2563eb"), "2": ("#ffedd5", "#ea580c"), "s": ("#dcfce7", "#16a34a"), None: ("#f1f5f9", "#94a3b8")}
 TNUM = {"1": 1, "2": 2}                              # live tile value: tenant number, 0 = free (no backend label)
 TENANT = {0: TEN[None], 1: TEN["1"], 2: TEN["2"]}
 S_SW, S_HOST = 56, 34
 
-H5, D5, X1B = "H5-64O-512", "D5", "X1B"
+H5 = "H5-64O-512"
 # switch -> (x, y, colour, caption, label side)
 SW = {
-    "border-router-1":   (1050, 225, C_BR, f"ASBR · {X1B}", "left"),
-    "border-router-2":   (1550, 225, C_BR, f"ASBR · {X1B}", "right"),
-    "border-leaf-1":     (1050, 360, C_BL, f"border leaf · {X1B}", "right"),
-    "border-leaf-2":     (1550, 360, C_BL, f"border leaf · {X1B}", "right"),
-    "ns-spine-1":        (1050, 530, C_SPINE, f"N/S spine · {H5}", "left"),
-    "ns-spine-2":        (1550, 530, C_SPINE, f"N/S spine · {H5}", "right"),
-    "svc-leaf-1":        (540, 735, C_LEAF, D5, "left"),
-    "svc-leaf-2":        (700, 735, C_LEAF, D5, "left"),
-    "leaf-3":            (890, 735, C_LEAF, H5, "left"),
-    "leaf-4":            (1050, 735, C_LEAF, H5, "left"),
-    "leaf-5":            (1230, 735, C_LEAF, H5, "left"),
-    "leaf-6":            (1390, 735, C_LEAF, H5, "left"),
-    "leaf-7":            (1780, 735, C_LEAF, H5, "left"),
-    "leaf-8":            (2140, 735, C_LEAF, H5, "left"),
-    "dc2-border-leaf-1": (370, 365, C_BL, f"border leaf · {X1B}", "above"),
-    "dc2-border-leaf-2": (370, 545, C_BL, f"border leaf · {X1B}", "below"),
+    "ns-spine-1":        (620, 150, C_SPINE, f"N/S spine · {H5}", "left"),
+    "ns-spine-2":        (980, 150, C_SPINE, f"N/S spine · {H5}", "right"),
+    "leaf-1":            (280, 360, C_LEAF, H5, "left"),
+    "leaf-2":            (500, 360, C_LEAF, H5, "right"),
+    "leaf-3":            (1000, 360, C_LEAF, H5, "left"),
+    "leaf-4":            (1400, 360, C_LEAF, H5, "right"),
 }
-RAIL_LEAVES = [f"rail-leaf-{r}" for r in range(1, 9)]
-EW_SPINES = [f"ew-spine-{k}" for k in range(1, 5)]
-Y_RL, Y_EWS = 1110, 1270
+RAIL_LEAVES = [f"rail-leaf-{r}" for r in range(1, 5)]
+EW_SPINES = ["ew-spine-1", "ew-spine-2"]
+Y_RL, Y_EWS = 830, 985
 for r, n in enumerate(RAIL_LEAVES, 1):
-    SW[n] = (1960 + 125 * (r - 4.5), Y_RL, C_LEAF, f"rail {r}", "below")
+    SW[n] = (1190 + 140 * (r - 2.5), Y_RL, C_LEAF, f"rail {r}", "below")
 for k, n in enumerate(EW_SPINES, 1):
-    SW[n] = (1600 + 240 * (k - 1), Y_EWS, C_SPINE, f"E/W spine · {H5}", "below")
+    SW[n] = (1050 + 280 * (k - 1), Y_EWS, C_SPINE, f"E/W spine · {H5}", "below")
 
 # frontend hosts (not GPU): host -> (x, y, leaf pair, leaf port, tenant, caption)
-Y_HOST = 905
+Y_HOST = 560
 HOSTS = {
-    "fw-1":           (575, Y_HOST, ("svc-leaf-1", "svc-leaf-2"), 1, "i", "203.0.113.130"),   # VRF internet (2026-11-16)
-    "shared-service": (665, Y_HOST, ("svc-leaf-1", "svc-leaf-2"), 2, "s", "10.20.20.10"),
-    "storage-1":      (970, Y_HOST, ("leaf-3", "leaf-4"), 1, "s", "storage · 10.10.10.11"),
-    "storage-2":      (1310, Y_HOST, ("leaf-5", "leaf-6"), 1, "s", "storage · 10.10.10.12"),
-    # DC2 = one host in the shared frontend network (owner 2026-11-16; was dc2-host-1 tenant1 + dc2-host-2 tenant2)
-    "shared-service-2": (150, 455, ("dc2-border-leaf-1", "dc2-border-leaf-2"), 7, "s", "10.20.20.11"),
+    "storage-1":      (265, Y_HOST, ("leaf-1", "leaf-2"), 1, "s", "storage · 10.10.10.11"),
+    "storage-2":      (390, Y_HOST, ("leaf-1", "leaf-2"), 2, "s", "storage · 10.10.10.12"),
+    "shared-service": (515, Y_HOST, ("leaf-1", "leaf-2"), 3, "s", "10.20.20.10"),
 }
-INET = (1300, 100)
-# GPU servers = cards between the frontend (leaf-7/8 above) and the backend (rail leaves below); tenant per GPU = live
-GPU = {f"gpu-server-{s}": 1600 + 240 * (s - 1) for s in range(1, 5)}
-CARD_W, CARD_TOP, CARD_BOT = 220, 872, 1000
-TILE_W, TILE_H = 22, 62
+# GPU servers = cards between the frontend (leaf-3/4 above) and the backend (rail leaves below); tenant per GPU = live
+GPU = {f"gpu-server-{s}": 890 + 200 * (s - 1) for s in range(1, 5)}
+CARD_W, CARD_TOP, CARD_BOT = 180, 520, 640
+TILE_W, TILE_H = 26, 62
+RAILS = len(RAIL_LEAVES)
 
 
 # ---- svg primitives (aifabric build-dashboard.py) -------------------------------
@@ -269,43 +253,27 @@ for n, (x, y, _c, cap, _s) in SW.items():
     obstacles.append(label_box(lx, ly_ + 14, cap, 9, anc))
 for h, (x, y, *_r) in HOSTS.items():
     obstacles.append(node_box(x, y, S_HOST, pad=8))
-obstacles.append(node_box(*INET, S_HOST, pad=8))
 for g, gx in GPU.items():
     obstacles.append((gx - CARD_W / 2, CARD_TOP, gx + CARD_W / 2, CARD_BOT))
 
-# ═══════════ edge: internet, border routers ═══════════
-for bi, br in enumerate(["border-router-1", "border-router-2"], 1):
-    edge(br, 4, "internet", f"eth{bi}", (INET[0] + (-10 if bi == 1 else 10), INET[1] + S_HOST / 2 + 2), pref=0.6)
-isl("border-router-1", 3, "border-router-2", 3, pref=0.6)
-for bi, br in enumerate(["border-router-1", "border-router-2"]):
-    for li, bl in enumerate(["border-leaf-1", "border-leaf-2"]):
-        isl(br, 1 + li, bl, 3 + bi, pref=0.5)
-
-# ═══════════ DC1 frontend Fabric: spine = local, 20 ISLs ═══════════
-FE_DOWN = ["border-leaf-1", "border-leaf-2", "svc-leaf-1", "svc-leaf-2"] + [f"leaf-{i}" for i in range(3, 9)]
+# ═══════════ frontend Fabric: spine = local, 8 ISLs ═══════════
+FE_DOWN = [f"leaf-{i}" for i in range(1, 5)]
 for si, sp in enumerate(["ns-spine-1", "ns-spine-2"]):
     for k, leaf in enumerate(FE_DOWN, 1):
-        bp = (1 + si) if leaf.startswith("border-leaf") else 31 + si
-        isl(sp, k, leaf, bp, pref=0.62 if leaf.startswith("border") else 0.5, pref2=0.62)
-
-# ═══════════ DC2 + DCI ═══════════
-isl("dc2-border-leaf-1", 6, "dc2-border-leaf-2", 6, pref=0.6)
-for a, b in (("border-leaf-1", "dc2-border-leaf-1"), ("border-leaf-2", "dc2-border-leaf-2")):
-    isl(a, 5, b, 5, pref=0.4, pref2=0.6)
+        isl(sp, k, leaf, 31 + si, pref=0.5, pref2=0.62)
 
 # ═══════════ frontend hosts: ESI-LAG pairs, colour only ═══════════
 for h, (hx, hy, pair, port, ten, cap) in HOSTS.items():
     for k, leaf in enumerate(pair):
-        hp = (hx + (-7 if k == 0 else 7), hy - S_HOST / 2 - 2) if not h.startswith("dc2") else \
-             (hx + S_HOST / 2 + 2, hy + (-7 if k == 0 else 7))
+        hp = (hx + (-7 if k == 0 else 7), hy - S_HOST / 2 - 2)
         edge(leaf, port, h, f"eth{k + 1}", hp, pills=False, width=2.5, port_r=4, asize=6)
 for s, (g, gx) in enumerate(GPU.items(), 1):
-    for k, leaf in enumerate(("leaf-7", "leaf-8")):
-        edge(leaf, s, g, f"eth{9 + k}", (gx + (-30 if k == 0 else 30), CARD_TOP - 2),
+    for k, leaf in enumerate(("leaf-3", "leaf-4")):
+        edge(leaf, s, g, f"eth{RAILS + 1 + k}", (gx + (-30 if k == 0 else 30), CARD_TOP - 2),
              pills=False, width=2.5, port_r=4, asize=6)
 
-# ═══════════ backend: GPU NICs (rail-leaf-R e1-S -> gpu-server-S ethR) + 32 ISLs, colour only ═══════════
-NIC_X = {r: (r - 4.5) * 24 for r in range(1, 9)}
+# ═══════════ backend: GPU NICs (rail-leaf-R e1-S -> gpu-server-S ethR) + 8 ISLs, colour only ═══════════
+NIC_X = {r: (r - (RAILS + 1) / 2) * 34 for r in range(1, RAILS + 1)}
 for s, (g, gx) in enumerate(GPU.items(), 1):
     for r, rl in enumerate(RAIL_LEAVES, 1):
         rx = SW[rl][0] + (s - 2.5) * 9
@@ -313,8 +281,8 @@ for s, (g, gx) in enumerate(GPU.items(), 1):
              pills=False, width=2, port_r=3.5, asize=5)
 for k, ew in enumerate(EW_SPINES, 1):
     for r, rl in enumerate(RAIL_LEAVES, 1):
-        p_rl = (SW[rl][0] + (k - 2.5) * 9, Y_RL + S_SW / 2 + 3)
-        p_ew = (SW[ew][0] + (r - 4.5) * 6, Y_EWS - S_SW / 2 - 3)
+        p_rl = (SW[rl][0] + (k - 1.5) * 9, Y_RL + S_SW / 2 + 3)
+        p_ew = (SW[ew][0] + (r - 2.5) * 8, Y_EWS - S_SW / 2 - 3)
         make_link(ew, f"ethernet-1/{r}", rl, f"ethernet-1/{60 + k}", p_ew, p_rl,
                   fwd=f"{ew}:ethernet-1/{r}:out", rev=f"{rl}:ethernet-1/{60 + k}:out",
                   a_oper=f"oper-state:{ew}:ethernet-1/{r}", b_oper=f"oper-state:{rl}:ethernet-1/{60 + k}",
@@ -333,10 +301,8 @@ def area(x0, y0, x1, y1, title):
                   .replace("<text ", '<text stroke="#f8fafc" stroke-width="5" paint-order="stroke" ', 1))
 
 
-area(830, 62, 1770, 278, "edge · border routers AS 64500 (iBGP) · internet AS 64510 · VRF internet on the border leaves")
-area(470, 300, 2440, 1002, "DC1 frontend · Fabric frontend · VPCs tenant1 / tenant2 / shared-services")
-area(30, 275, 455, 600, "DC2 · Fabric dc2 · stretched EVPN over DCI")
-area(1440, 1022, 2440, 1355, "DC1 GPU backend · Backend gpu-backend · 8 rails · tenant per GPU = label of its NIC")
+area(40, 75, W - 40, 662, "frontend · Fabric frontend · 2 spines + 4 leaves · VPCs tenant1 / tenant2 / shared-services")
+area(760, 682, W - 40, 1070, "GPU backend · Backend gpu-backend · 2 spines + 4 rails · tenant per GPU = label of its NIC")
 
 for n, (x, y, col, cap, _s) in SW.items():
     nodes.append(place_icon(ICON_SWITCH, f"svg-image-{n}", col, x, y, S_SW))
@@ -347,29 +313,21 @@ for n, (x, y, col, cap, _s) in SW.items():
         lab, sub = (t.replace("<text ", f"<text{HALO} ", 1) for t in (lab, sub))
     nodes += [lab, sub]
 
-nodes.append(place_icon(ICON_HOST, "svg-image-internet", C_INET, INET[0], INET[1], S_HOST))
-nodes.append(text(INET[0] + S_HOST / 2 + 8, INET[1] + 1, "internet", size=13, anchor="start"))
-nodes.append(text(INET[0] + S_HOST / 2 + 8, INET[1] + 15, "AS 64510 · 0/0, 198.51.100/24", size=9, fill=MUTED,
-                  weight="600", anchor="start"))
 for h, (hx, hy, pair, port, ten, cap) in HOSTS.items():
     nodes.append(place_icon(ICON_HOST, f"svg-image-{h}", TEN[ten][1], hx, hy, S_HOST))
-    if pair[0].startswith("dc2"):
-        nodes.append(text(hx, hy + S_HOST / 2 + 13, h, size=11))
-        nodes.append(text(hx, hy + S_HOST / 2 + 25, cap, size=9, fill=TEN[ten][1], weight="700"))
-    else:
-        nodes.append(text(hx, hy + S_HOST / 2 + 14, h, size=11))
-        nodes.append(text(hx, hy + S_HOST / 2 + 26, {"1": "tenant1", "2": "tenant2", "s": "shared-services", "i": "internet"}.get(ten, "no tenant"), size=9,
-                          fill=TEN[ten][1], weight="700"))
-        nodes.append(text(hx, hy + S_HOST / 2 + 37, cap, size=8, fill=MUTED, weight="600"))
+    nodes.append(text(hx, hy + S_HOST / 2 + 14, h, size=11))
+    nodes.append(text(hx, hy + S_HOST / 2 + 26, {"1": "tenant1", "2": "tenant2", "s": "shared-services"}.get(ten, "no tenant"), size=9,
+                      fill=TEN[ten][1], weight="700"))
+    nodes.append(text(hx, hy + S_HOST / 2 + 37, cap, size=8, fill=MUTED, weight="600"))
 for s, (g, gx) in enumerate(GPU.items(), 1):
     # neutral card = the physical server; one live tile per GPU (cells keyed <server>:<rail> = its NIC's Interface)
     bg.append(f'<rect x="{gx - CARD_W / 2:.1f}" y="{CARD_TOP}" width="{CARD_W}" height="{CARD_BOT - CARD_TOP}" rx="10" '
               'fill="#ffffff" stroke="#94a3b8" stroke-width="1.2"/>')
-    nodes.append(place_icon(ICON_HOST, f"svg-image-{g}", "#76b900", gx - 92, CARD_TOP + 22, 24))
-    nodes.append(text(gx - 76, CARD_TOP + 21, f"GPU Server {s}", size=13, anchor="start"))
-    nodes.append(text(gx - 76, CARD_TOP + 35, "1 VM per GPU · NIC G → rail G", size=8.5, fill=MUTED, weight="600",
+    nodes.append(place_icon(ICON_HOST, f"svg-image-{g}", "#76b900", gx - 72, CARD_TOP + 22, 24))
+    nodes.append(text(gx - 56, CARD_TOP + 21, f"GPU Server {s}", size=13, anchor="start"))
+    nodes.append(text(gx - 56, CARD_TOP + 35, "1 VM per GPU · NIC G → rail G", size=8.5, fill=MUTED, weight="600",
                       anchor="start"))
-    for r in range(1, 9):
+    for r in range(1, RAILS + 1):
         tx, ty = gx + NIC_X[r], CARD_BOT - 6 - TILE_H
         bg.append(f'<g id="cell-tenant-tile:{g}:{r}"><rect x="{tx - TILE_W / 2:.1f}" y="{ty}" width="{TILE_W}" '
                   f'height="{TILE_H}" rx="4" fill="{TENANT[0][0]}" stroke="#94a3b8" stroke-width="0.8"/></g>')
@@ -382,7 +340,7 @@ for s, (g, gx) in enumerate(GPU.items(), 1):
                      + "</g>")
         cells.append((f"tenant-label:{g}:{r}", f"tenant:{g}:{r}", "tenant-label"))
 
-# per E/W spine: sum of its 8 ISLs per direction (spine out = toward the rail leaves = up on the drawing)
+# per E/W spine: sum of its 4 ISLs per direction (spine out = toward the rail leaves = up on the drawing)
 for ew in EW_SPINES:
     x, y = SW[ew][0], SW[ew][1]
     for d, dy, glyph in (("out", -11, "▲"), ("in", 13, "▼")):
@@ -392,8 +350,8 @@ for ew in EW_SPINES:
 
 # title + legend
 deco = [text(24, 34, "NeoCloud datacenter — live traffic", size=21, anchor="start", weight="700"),
-        text(24, 55, "28 × SR Linux 26.7.1 (7220 IXR-H5-64O-512 / D5, 7250 IXR-X1B) · DC1 frontend + GPU backend · "
-                     "DC2 over DCI · internet edge", size=12, fill=MUTED, weight="500", anchor="start")]
+        text(24, 55, "12 × SR Linux 26.7.1 (7220 IXR-H5-64O-512) · frontend Fabric + GPU backend · 4 GPU servers × 4 GPUs",
+             size=12, fill=MUTED, weight="500", anchor="start")]
 lx, ly = 24, H - 20
 deco.append(text(lx, ly, "link:", size=12, fill="#475569", weight="700", anchor="start"))
 xx = lx + 38
@@ -436,7 +394,7 @@ for t in (1, 2, 0):                                  # live GPU count per tenant
     cells.append((f"gpus:{t}", f"gpus:{t}", "count"))
     xx += 104
 deco.append(text(24, ly - 24, "arrow = direction · pill = live rate per direction · host and backend cables: colour only · "
-                 "E/W spine pills = sum of its 8 ISLs (▲ to the rail leaves, ▼ from them) · GPU tile = tenant of that GPU (live EDA label)",
+                 "E/W spine pills = sum of its 4 ISLs (▲ to the rail leaves, ▼ from them) · GPU tile = tenant of that GPU (live EDA label)",
                  size=11, fill="#94a3b8", weight="500", anchor="start"))
 
 SVG = (f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
@@ -489,7 +447,7 @@ def target(ref, expr, legend):
 
 
 SEL = f'namespace_name="{NS}"'
-# GOTCHA measured 2026-11-02 on this lab (28 switches, ~1700 port series, one exporter): whole switches go missing
+# GOTCHA measured 2026-11-02 on this lab (then 28 switches, ~1700 port series, one exporter): whole switches go missing
 # from the exporter for a while (not idle ports: rail-leaf-7 incl. its busy mgmt0 = 6 of 60 rate samples in 5 min).
 # Max gap on a fresh lab: oper-state 60 s, rate 135 s (first lab: 40 / 50 s) => aifabric's 20 s window left up to 48
 # of 428 dataRefs blank, rotating per switch. last_over_time returns the NEWEST sample, so a wide window costs nothing
@@ -498,9 +456,9 @@ WIN_OPER, WIN = "2m", "3m"
 
 
 def ews_expr(metric):
-    """E/W spine ports e1-1..8 (one per rail leaf), summed per spine."""
-    return (f'sum by (node_name) (last_over_time({metric}{{{SEL},node_name=~"ew-spine-[1-4]",'
-            f'interface_name=~"ethernet-1/[1-8]"}}[{WIN}]))')
+    """E/W spine ports e1-1..4 (one per rail leaf), summed per spine."""
+    return (f'sum by (node_name) (last_over_time({metric}{{{SEL},node_name=~"ew-spine-[1-2]",'
+            f'interface_name=~"ethernet-1/[1-{RAILS}]"}}[{WIN}]))')
 
 
 RES = f'namespace_resources_cr_interfaces_eda_nokia_com_v1_interface{{{SEL},role="gpu",backend="{{t}}"}}'
@@ -548,7 +506,7 @@ flow = {
 dash = {
     # no "id"/"version": Grafana keeps its DB copy over a file with an older version
     "uid": "neocloud-topology", "title": "NeoCloud datacenter",
-    "description": "NeoCloud demo: live traffic + port state on every link of the 28 switches; tenant per GPU (per NIC label)",
+    "description": "NeoCloud demo: live traffic + port state on every link of the 12 switches; tenant per GPU (per NIC label)",
     "tags": ["neocloud"], "timezone": "browser", "editable": False,
     "refresh": "5s", "time": {"from": "now-5m", "to": "now"},
     "timepicker": {"refresh_intervals": ["5s", "10s", "30s"]},
@@ -586,7 +544,7 @@ def check():
     print(f"ports down: {len(down)}" + "".join(f"\n  DOWN {d}" for d in down))
     ten = {0: "free", 1: "T1", 2: "T2"}
     for g in GPU:
-        print(f"  {g}: " + " ".join(f"G{r}={ten.get(keys.get(f'tenant:{g}:{r}'), '?')}" for r in range(1, 9)))
+        print(f"  {g}: " + " ".join(f"G{r}={ten.get(keys.get(f'tenant:{g}:{r}'), '?')}" for r in range(1, RAILS + 1)))
     print("  GPUs tenant1 / tenant2 / free: " + " / ".join(str(int(keys.get(f"gpus:{t}", -1))) for t in (1, 2, 0)))
     return 1 if miss else 0
 

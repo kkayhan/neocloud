@@ -10,7 +10,7 @@ How the GUI substitutes a String filter (EDA 26.8.2 UI bundle, function Sk, read
   box empty    ⇒ only an exact `"${IP}"` (the whole quoted string) becomes a bare `*` (EQL wildcard: every row)
 So every query here uses the filter inside a regex with something in front of it (`~ "^${IP}(/|$)"`): a typed value
 becomes an anchored regex, an empty box leaves the literal text `${IP}` in the regex, which matches nothing ⇒ the
-tables stay empty until something is typed (instead of dumping every route of 28 switches).
+tables stay empty until something is typed (instead of dumping every route of every switch).
 
 What a user can type (the value is a regular expression):
   IP   100.100.100.111 | 100.100.100.0/24 | 10.10.10.* | fd00:100:101:1::2 (GPU backend, IPv6) | 100.64.0.1 (BGP peer)
@@ -126,12 +126,12 @@ def dashboard():
               w=900, h=250),
     )
     bgp_peer = row("bgp-peer",
-        table("BGP sessions with the peer in the IP box", "e.g. 100.64.0.1 (border router link) or fe80::… (unnumbered "
-              "fabric peers)", f'{BGP} fields [ {BGP_COLS} ]{where("peer-address ~ " + IP_PEER)}', w=1200, h=250),
+        table("BGP sessions with the peer in the IP box", "e.g. fe80::… (the unnumbered fabric peers, link-local "
+              "addresses)", f'{BGP} fields [ {BGP_COLS} ]{where("peer-address ~ " + IP_PEER)}', w=1200, h=250),
     )
     bgp_all = row("bgp-all",
-        table("All established BGP sessions", "Underlay + EVPN in the default VRF, border router sessions in VRFs "
-              "internet / edge. Use the column filters to narrow down",
+        table("All established BGP sessions", "Underlay + EVPN in the default VRF of every switch. Use the column "
+              "filters to narrow down",
               f'{BGP} fields [ {BGP_COLS} ]{where(UP)} order by [ {NODE} ascending ]',
               w=1200, h=450),
     )
@@ -165,11 +165,9 @@ CASES = [  # (filter values, tiles that must return rows; every other filtered t
     ({"IP": "10.10.10.*"}, {"IPv4: where is it attached", "IPv4 neighbours (ARP)", "IPv4 route tables"}),
     ({"IP": "fd00:100:101:1::2"}, {"IPv6 neighbours (ND)"}),              # GPU NIC: no /128 host route
     ({"IP": "fd00:100:101:1::/64"}, {"IPv6 route tables"}),
-    ({"IP": "100.64.0.1"}, {"BGP sessions with the peer in the IP box", "IPv4 route tables",
-                            "IPv4: where is it attached", "IPv4 neighbours (ARP)"}),
-    ({"MAC": "06:57:d3:66:44:8c"}, {"MAC: where is it learned", "MAC tables (every mac-vrf)",   # tenant1 host
+    ({"MAC": "fe:a8:b8:c1:ae:93"}, {"MAC: where is it learned", "MAC tables (every mac-vrf)",   # GPU 1 of server 1, frontend leg (2026-12-01 deploy; MACs change per deploy)
                                      "IPv4 addresses of this MAC (ARP)"}),
-    ({"MAC": "16:CF:3F"}, {"IPv6 addresses of this MAC (ND)"}),          # GPU 1 NIC of server 1, part of the MAC
+    ({"MAC": "7E:9B:88"}, {"IPv6 addresses of this MAC (ND)"}),          # GPU 1 rail NIC of server 1, part of the MAC (upper case)
 ]
 UNFILTERED = {"BGP sessions", "BGP sessions not established", "All established BGP sessions"}
 

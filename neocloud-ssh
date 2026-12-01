@@ -9,17 +9,16 @@
 #   neocloud-ssh NODE                     connect
 #   neocloud-ssh gpu-server-S/gpuG        GPU G's VM inside GPU Server S (its own netns: rail NIC + tenant frontend leg)
 #   neocloud-ssh -l                       inventory (role, fabric, platform, SR Linux version)
-#   neocloud-ssh --gpus                   the 32 GPUs: tenant (live Interface label), backend + frontend address
+#   neocloud-ssh --gpus                   the 16 GPUs: tenant (live Interface label), backend + frontend address
 #   neocloud-ssh -c 'CMD' NODE            run CMD, clean output
 #   neocloud-ssh --all-switch -c 'CMD'    every switch          --all-host -c 'CMD'   every host
-#   neocloud-ssh --fabric frontend|backend|dc2 -c 'CMD'         switches of one fabric
-#   neocloud-ssh --role spine|leaf|borderleaf|border-router -c 'CMD'
+#   neocloud-ssh --fabric frontend|backend -c 'CMD'             switches of one fabric
+#   neocloud-ssh --role spine|leaf -c 'CMD'
 # Examples:
-#   neocloud-ssh -c 'show network-instance default protocols bgp neighbor' border-router-1
-#   neocloud-ssh --fabric dc2 -c 'show network-instance tenant1-vrf route-table'
-#   neocloud-ssh --role borderleaf -c 'info transport-security macsec'
-#   neocloud-ssh -c 'vtysh -c "show bgp ipv4 unicast summary"' internet
-#   neocloud-ssh -c 'ping -c2 100.100.100.125' gpu-server-1/gpu1
+#   neocloud-ssh -c 'show network-instance default protocols bgp neighbor' ns-spine-1
+#   neocloud-ssh --role leaf -c 'show network-instance tenant1-vrf route-table'
+#   neocloud-ssh --fabric backend -c 'show network-instance default protocols bgp neighbor'
+#   neocloud-ssh -c 'ping -c2 100.100.100.121' gpu-server-1/gpu1
 # Host network config lives in the sim pod and is lost on a pod restart: re-run `bash hosts.sh <host>`.
 set -euo pipefail
 HERE=$(dirname "$(readlink -f "$0")")
@@ -49,7 +48,7 @@ while (($#)); do
     *) WANT_NODE="$1"; shift ;;
   esac
 done
-if [[ "$WANT_NODE" =~ ^(gpu-server-[0-9]+)/(gpu[1-8])$ ]]; then WANT_NODE=${BASH_REMATCH[1]}; GNS=${BASH_REMATCH[2]}; fi
+if [[ "$WANT_NODE" =~ ^(gpu-server-[0-9]+)/(gpu[1-9])$ ]]; then WANT_NODE=${BASH_REMATCH[1]}; GNS=${BASH_REMATCH[2]}; fi
 [[ -n "$WANT_NODE" ]] && MODE=exec
 [[ -n "$GROUP" ]] && { MODE=group; [[ -n "$CMD" ]] || die "group mode needs -c 'CMD'"; }
 
@@ -65,7 +64,7 @@ discover(){
        | {n: $n, k: .metadata.labels["cx-kind"], pod: .metadata.name, ip: (.status.podIP // "-"), c: .metadata.creationTimestamp,
           r: ($t[$n].l.role // "host"), f: ($t[$n].l.fabric // "-"), p: ($t[$n].p // "multitool" | gsub(" "; "_")), v: ($t[$n].v // "-")}]
     | group_by(.n) | map(max_by(.c))
-    | sort_by([({"border-router":0,"spine":1,"borderleaf":2,"leaf":3,"host":4}[.r] // 5), .f, .n])[]
+    | sort_by([({"spine":1,"leaf":3,"host":4}[.r] // 5), .f, .n])[]
     | [.n, .k, .r, .f, .p, .v, .pod, .ip] | @tsv' <<<"$pods"
 }
 

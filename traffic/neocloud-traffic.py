@@ -11,10 +11,9 @@ traffic on the next `start`:
             rail leaf -> E/W spines -> rail leaf), iperf3 IPv6 over the rail NICs, 2 streams each (ECMP spread),
             at most --pairs pairs per tenant
   storage   each tenant's lowest booked GPU -> a storage server (frontend leg, route leaking)
-  dci       shared-service-2 (DC2) -> shared-service (DC1), shared-services VPC (since 2026-11-16; was dc2-host-1 -> fw-1)
-  internet  fw-1 (VRF internet) -> internet 198.51.100.1, ping 1200 B every 10 ms (the internet router has no iperf3)
-Ports 5301-5399 mark this job's iperf3 processes; stop kills only those (and its own ping), never other tools
-(upgrade/traffic.py, verify.sh).
+  shared    shared-service -> storage-2, routed inside the shared-services VPC (since 2026-12-01: the DCI flow
+            shared-service-2 -> shared-service and the internet ping from fw-1 left with DC2 and the internet)
+Ports 5301-5399 mark this job's iperf3 processes; stop kills only those, never other tools (upgrade/traffic.py, verify.sh).
 """
 import argparse, os, subprocess, sys
 
@@ -31,8 +30,7 @@ K = _kubectl(NEB)
 NS = "neocloud"
 NET = {"1": "100.100.100", "2": "200.200.200"}            # tenant code -> frontend /24 (hosts.sh NET)
 STORAGE = {"1": "10.10.10.11", "2": "10.10.10.12"}         # tenant code -> storage server it writes to
-SIMS = [f"gpu-server-{s}" for s in range(1, 5)] + ["storage-1", "storage-2", "fw-1", "shared-service", "shared-service-2"]
-PING = "ping -q -s 1200 -i 0.01 198.51.100.1"
+SIMS = [f"gpu-server-{s}" for s in range(1, 5)] + ["storage-1", "storage-2", "shared-service"]
 
 
 def sh(host, cmd, check=False):
@@ -62,9 +60,9 @@ def gpus():
 
 def stop(quiet=False):
     for h in SIMS:
-        sh(h, f"pkill -f 'iperf3 .*-p 53[0-9][0-9]'; pkill -f '{PING}'; true")
+        sh(h, "pkill -f 'iperf3 .*-p 53[0-9][0-9]'; true")
     if not quiet:
-        print("stopped: every neocloud-traffic flow (iperf3 ports 53xx + internet ping)")
+        print("stopped: every neocloud-traffic flow (iperf3 ports 53xx)")
 
 
 def start(rate, pairs):
@@ -88,11 +86,9 @@ def start(rate, pairs):
         bg(s, f"ip netns exec gpu{g} iperf3 -c {dst} -B {src_ip} -p {port} -b {rate} -t 86400")
         flows.append(f"storage tenant{t}: {s}/gpu{g} -> {target} ({dst})")
         port += 1
-    sh("shared-service", f"iperf3 -s -D -p {port}", check=True)
-    bg("shared-service-2", f"iperf3 -c 10.20.20.10 -p {port} -b {rate} -t 86400")
-    flows.append("dci shared-services: shared-service-2 (DC2) -> shared-service (DC1)")
-    bg("fw-1", PING)
-    flows.append("internet: fw-1 (VRF internet) -> 198.51.100.1 (ping 1200 B / 10 ms)")
+    sh("storage-2", f"iperf3 -s -D -p {port}", check=True)
+    bg("shared-service", f"iperf3 -c 10.10.10.12 -p {port} -b {rate} -t 86400")
+    flows.append("shared-services: shared-service -> storage-2 (routed inside the VPC)")
     print(f"started {len(flows)} flows at {rate} per stream:\n  " + "\n  ".join(flows))
     print("stop with: python3 traffic/neocloud-traffic.py stop")
 
@@ -101,9 +97,8 @@ def status():
     total = 0
     for h in SIMS:
         # by process NAME (pgrep -f would also match the sh -c that runs pgrep)
-        out = [l for l in sh(h, "pgrep -a iperf3; pgrep -a ping; true").splitlines()
-               if (" -p 53" in l and "iperf3" in l) or PING in l]
-        cl = [l for l in out if " -c " in l or "ping" in l]
+        out = [l for l in sh(h, "pgrep -a iperf3; true").splitlines() if " -p 53" in l and "iperf3" in l]
+        cl = [l for l in out if " -c " in l]
         sv = [l for l in out if "iperf3" in l and " -s " in l]
         total += len(cl)
         if cl or sv:

@@ -4,15 +4,9 @@ variable "gpus" {
   type        = number
   default     = 4
   validation {
-    condition     = var.gpus >= 0 && var.gpus <= 32 && floor(var.gpus) == var.gpus
-    error_message = "gpus must be a whole number between 0 and 32."
+    condition     = var.gpus >= 0 && var.gpus <= 16 && floor(var.gpus) == var.gpus
+    error_message = "gpus must be a whole number between 0 and 16 (4 GPU servers × 4 GPUs)."
   }
-}
-
-variable "internet" {
-  description = "true = tenant2 also gets internet (0/0 leaked in, its subnet announced to the border routers)."
-  type        = bool
-  default     = false
 }
 
 variable "delivery" {

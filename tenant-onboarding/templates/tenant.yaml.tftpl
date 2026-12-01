@@ -2,10 +2,10 @@
 # ONE source for both onboarding paths (owner 2026-11-12): Terraform renders it with templatefile(), render-gui.py renders
 # the same text into gui/tenant2*.yaml. Template syntax used: dollar-brace variables + if/else/endif directives only
 # (render-gui.py implements exactly that subset).
-# The edits to SHARED objects (Backend group, shared-services + internet import, internet-public, GPU labels) are not in
-# here: Terraform sends them as JSON patches, the GUI files show the full edited objects (render-gui.py).
-#   vars: tenant (tenant2) · subnet (200.200.200.0/24) · prefix_len (24) · gateway (200.200.200.1/24) · vlan (102) ·
-#         internet (true | false)
+# The edits to SHARED objects (Backend group, shared-services import, GPU labels) are not in here: Terraform sends them
+# as JSON patches, the GUI files show the full edited objects (render-gui.py).
+#   vars: tenant (tenant2) · subnet (200.200.200.0/24) · prefix_len (24) · gateway (200.200.200.1/24) · vlan (102)
+# NO internet variant since 2026-12-01 (owner removed border leaves, border routers and the internet).
 apiVersion: routingpolicies.eda.nokia.com/v1
 kind: PrefixSet
 metadata: { name: ${tenant}-subnet, namespace: neocloud }
@@ -25,9 +25,6 @@ spec:
   defaultAction: { policyResult: Reject }
   statements:
     - { name: shared-services, match: { prefixSet: shared-services-subnet }, action: { policyResult: Accept } }
-%{ if internet ~}
-    - { name: internet-default, match: { prefixSet: default-route }, action: { policyResult: Accept } }
-%{ endif ~}
 ---
 apiVersion: services.eda.nokia.com/v2
 kind: VirtualNetwork
@@ -37,12 +34,8 @@ spec:
     - name: ${tenant}-vrf
       spec:
         type: EVPNVXLAN
-        description: "VPC ${tenant} (DC1)%{ if internet }, internet via the DC1 border leaves%{ endif }"
-%{ if internet ~}
-        nodeSelectors: [ "fabric=frontend,role=leaf", "fabric=frontend,role=borderleaf" ]
-%{ else ~}
+        description: "VPC ${tenant}"
         nodeSelectors: [ "fabric=frontend,role=leaf" ]
-%{ endif ~}
         routeLeaking: { exportPolicy: leak-${tenant}-export, importPolicy: leak-${tenant}-import }
   bridgeDomains:
     - { name: ${tenant}-bd, spec: { type: EVPNVXLAN, description: "${tenant} ${subnet}" } }
