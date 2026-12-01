@@ -14,7 +14,9 @@ What tenant2 gets: the subnet **200.200.200.0/24** on VLAN 102, access to the sh
 10.10.10.0/24 and shared-service 10.20.20.0/24), and never a path to tenant1. Its GPUs are booked from the free pool: GPU 1-4 of GPU Server 3
 with four GPUs. Each GPU is a small VM inside its GPU
 server with the GPU's own rail NIC (backend) and a leg on VLAN 102 (frontend). The GPU servers' frontend bonds already
-carry tenant2's VLAN, so the GPUs attach as soon as tenant2's network exists.
+carry tenant2's VLAN, so the GPUs attach as soon as tenant2's network exists. Tenants 3 to 10 exist only in the GPU
+backend: label a free GPU `backend=tenant3` (up to `tenant10`) and it joins that tenant's backend VRF, without a
+frontend network.
 
 ## Files
 
@@ -37,9 +39,9 @@ Create (paste each object from `gui/tenant2.yaml` into the form's YAML view):
 Edit (shared objects, one addition each):
 
 4. Routing Policies → Policies → `leak-shared-import`: add statement `tenant2`.
-5. Fabrics → AI Backends → `gpu-backend`: add isolation group `tenant2` with selector `role=gpu,backend=tenant2`.
-6. Topology → Interfaces → `rail-leaf-1-ethernet-1-3` … `rail-leaf-4-ethernet-1-3`: add label `backend=tenant2`.
-   This books GPU 1-4 of GPU Server 3.
+5. Topology → Interfaces → `rail-leaf-1-ethernet-1-3` … `rail-leaf-4-ethernet-1-3`: add label `backend=tenant2`.
+   This books GPU 1-4 of GPU Server 3. The AI Backend `gpu-backend` needs no edit: its isolation groups `tenant1` to
+   `tenant10` are already configured, so the label alone puts each GPU in tenant2's backend VRF.
 
 Commit everything in one go from the Basket, or object by object. On the server side, run `bash hosts.sh gpu-server-3`
 from the repository root, or keep `bash hosts.sh --follow` running in a terminal: it follows every GPU label change.

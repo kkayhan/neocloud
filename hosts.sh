@@ -17,7 +17,7 @@
 #       shared-service 10.20.20.0/24 VLAN 111: shared-service .10
 #   NO internet since 2026-12-01 (owner): the FRR internet router, fw-1 (VRF internet) and shared-service-2 (DC2) are gone.
 #   NIC numbers (topology/gen-topology.py): gpu-server-N eth5+eth6 (eth1..4 = rail NICs), everyone else eth1+eth2.
-# GPU servers = PER-GPU TENANCY (owner 2026-11-02, like aifabric: tenant = `backend` label (tenant1|tenant2) of the
+# GPU servers = PER-GPU TENANCY (owner 2026-11-02, like aifabric: tenant = `backend` label (tenant1..tenant10) of the
 #   GPU's rail Interface rail-leaf-<G>-ethernet-1-<S>, read live; no label = free GPU). 4 GPUs per server since
 #   2026-12-01 (owner Q1; was 8). Inside sim gpu-server-S:
 #   root netns = the server/hypervisor: bond0 (eth5+eth6) + bond0.101 + bond0.102 = trunk of every tenant VLAN
@@ -30,6 +30,7 @@
 #     macvlan (bridge) on bond0.<tenant VLAN>, <tenant /24>.(100+10*S+G)/24, default route via the anycast gateway
 #     (SR-IOV VF of the frontend NIC) + own lldpd announcing the physical identity (system name gpu-server-S, port ethG).
 #   free GPU: ethG.1 without address, no frontend leg. /64s read live from EDA (booked ports only, like aifabric).
+#   tenant3..tenant10 (pre-configured Backend groups, owner 2026-12-01): rail /64 only, no frontend leg (no VPC/VLAN).
 # Every host: hostname = sim name + lldpd (ifname port-id), so the switches' LLDP table names it.
 set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/connect.sh"; nc_resolve
@@ -72,7 +73,7 @@ wait_ports(){  # wait_ports <host> <n>: cxdp plugs ethN ~60 s after the pod is R
 LLDP='hostname "$H" 2>/dev/null; lldpcli show configuration >/dev/null 2>&1 || lldpd -I "$LIF" >/dev/null 2>&1; sleep 1; lldpcli configure lldp portidsubtype ifname >/dev/null 2>&1; true'
 
 # gpu_state: "<server> <gpu> <tenant|-> <prefix|->" per GPU: tenant = 1|2 = live `backend` label of its rail Interface
-# (tenant1|tenant2, "tenant" stripped: the internal short code of VLAN/NET/fe-<x>), prefix = the /64
+# (tenant1..tenant10, "tenant" stripped: the internal short code of VLAN/NET/fe-<x>), prefix = the /64
 # EDA rendered on that leaf port (subinterface index 1; booked ports only)
 gpu_state(){
   local pfx lab
@@ -123,11 +124,16 @@ $N sh -c 'ip link set lo up; sysctl -qw net.ipv4.ip_forward=0 net.ipv6.conf.all.
 lldpcli -u /run/lldpd-gpu$g.sock show configuration >/dev/null 2>&1 || $N lldpd -u /run/lldpd-gpu$g.sock -I rail$g >/dev/null 2>&1
 "
     if [ "$t" != - ] && [ "$p" != - ]; then
-      vl=${VLAN[$t]}; net=${NET[$t]}; ip="$net.$((100 + 10 * s + g))"
+      vl=${VLAN[$t]:-}; net=${NET[$t]:-}; ip="$net.$((100 + 10 * s + g))"
       out+="$N sh -c 'for a in \$(ip -6 -o addr show dev rail$g.1 scope global | awk \"{print \\\$4}\"); do [ \"\$a\" = \"$p::2/64\" ] || ip -6 addr del \"\$a\" dev rail$g.1; done
   ip -6 addr replace $p::2/64 dev rail$g.1 nodad; ip -6 route replace fd00:100::/32 via $p::1 dev rail$g.1'
-for o in 1 2; do [ \$o = $t ] || $N ip link del fe-\$o 2>/dev/null; done
-if ! $N ip link show fe-$t >/dev/null 2>&1; then
+for o in \$($N ls /sys/class/net | grep '^fe-'); do [ \$o = fe-$t ] || $N ip link del \$o 2>/dev/null; done
+"
+      if [ -z "$vl" ]; then   # tenant3..10 (pre-configured in the Backend, owner 2026-12-01): no frontend VPC ⇒ backend only
+        out+="echo \"    GPU $g  tenant$t  rail$g.1 $p::2/64  (backend only: tenant$t has no frontend VPC)\"
+"
+      else
+        out+="if ! $N ip link show fe-$t >/dev/null 2>&1; then
   ip link del g$g-fe 2>/dev/null; ip link add g$g-fe link bond0.$vl type macvlan mode bridge
   ip link set g$g-fe netns gpu$g; $N ip link set g$g-fe name fe-$t
 fi
@@ -135,8 +141,9 @@ $N sh -c 'ip link set fe-$t up; [ \"\$(ip -4 -o addr show dev fe-$t | awk \"{pri
   ip route replace default via $net.1 dev fe-$t; arping -q -U -c 1 -I fe-$t $ip >/dev/null 2>&1 || true'
 echo \"    GPU $g  tenant$t  rail$g.1 $p::2/64  fe-$t $ip/24\"
 "
+      fi
     else
-      out+="$N ip -6 addr flush dev rail$g.1 scope global; $N ip link del fe-1 2>/dev/null; $N ip link del fe-2 2>/dev/null
+      out+="$N ip -6 addr flush dev rail$g.1 scope global; for o in \$($N ls /sys/class/net | grep '^fe-'); do $N ip link del \$o 2>/dev/null; done
 echo \"    GPU $g  $([ "$t" = - ] && echo 'free (no backend label): parked' || echo "tenant$t, /64 not yet rendered by EDA (re-run)")\"
 "
     fi

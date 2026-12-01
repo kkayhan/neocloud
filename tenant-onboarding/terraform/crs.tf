@@ -1,8 +1,9 @@
 # ---- the change: EDA transaction items = everything onboarding touches, in TWO groups -------------------------------
 #   network = the tenant's VPC + the edits of the shared objects (stable: a GPU resize does not touch it)
 #     create  the tenant's own objects   ../templates/tenant.yaml.tftpl (same template as the GUI files, render-gui.py)
-#     patch   the shared objects         Backend gpu-backend (+ isolation group), Policy leak-shared-import (+ statement)
-#                                        (the internet variant = 2 more patches, gone with the internet 2026-12-01)
+#     patch   the shared object          Policy leak-shared-import (+ statement)
+#             NOT the Backend: its isolation groups tenant1..tenant10 are PRE-CONFIGURED (manifests/backend.yaml, owner
+#             2026-12-01) ⇒ the GPU labels alone put the GPUs in the tenant's backend VRF
 #   gpus    = the GPU bookings: label backend=<tenant> on each booked GPU rail Interface, ONE transaction PER GPU (release =
 #             a transaction removing the label) ⇒ a resize touches only the GPUs that change (deliver.tf)
 # A JSON patch only ADDS to a shared object; EDA's revert of the transaction (terraform destroy / GUI Revert) puts the
@@ -17,7 +18,6 @@ locals {
   own = [for d in split("\n---\n", local.rendered) : yamldecode(d) if trimspace(replace(d, "/(?m)^#.*$/", "")) != ""]
 
   patch = {
-    backend = { gvk = { group = "aifabrics.eda.nokia.com", version = "v1", kind = "Backend" }, name = "gpu-backend" }
     policy  = { gvk = { group = "routingpolicies.eda.nokia.com", version = "v1", kind = "Policy" } }
     iface   = { gvk = { group = "interfaces.eda.nokia.com", version = "v1", kind = "Interface" } }
   }
@@ -26,10 +26,6 @@ locals {
   # every item JSON-encoded on its own (the items have different shapes; a Terraform list would need one type)
   items_network = concat(
     [for o in local.own : jsonencode({ type = { create = { value = o } } })],
-    [jsonencode({ type = { patch = {
-      target   = merge(local.patch.backend, { namespace = "neocloud" })
-      patchOps = [{ op = "add", path = "/spec/gpuIsolationGroups/-", value = { name = var.tenant, interfaceSelectors = ["role=gpu,backend=${var.tenant}"] } }]
-    } } })],
     [jsonencode({ type = { patch = {
       target   = merge(local.patch.policy, { name = "leak-shared-import", namespace = "neocloud" })
       patchOps = [{ op = "add", path = "/spec/statements/-", value = local.statement }]
@@ -51,7 +47,7 @@ locals {
   # snake_case for core-v1_transaction: the provider converts every key snake→camel, a camelCase key would arrive
   # lowercased (interfaceSelectors → interfaceselectors, rejected by EDA: measured 2026-11-12). One regex pass inserts
   # "_" before the LAST remaining hump of every JSON KEY ("…":, greedy prefix); 6 passes cover the longest key.
-  # Values stay untouched (a key is the only string followed by ":"), e.g. the patch path /spec/gpuIsolationGroups/-.
+  # Values stay untouched (a key is the only string followed by ":"), e.g. the patch path /spec/statements/-.
   hump  = "/\"([A-Za-z0-9_]*[a-z0-9])([A-Z])([A-Za-z0-9_]*)\":/"
   snake = "\"$${1}_$${2}$${3}\":"
   crs_snake = {

@@ -29,9 +29,33 @@ locals {
   candidate = concat(local.mine, local.free)
   booked    = slice(local.candidate, 0, min(var.gpus, length(local.candidate)))
   servers   = sort(distinct([for n in local.booked : "gpu-server-${local.gpu_ports[n].server}"]))
-  # the tenant is "onboarded" when its isolation group exists in the Backend (GUI act or a previous apply)
+  # the Backend's isolation groups are PRE-CONFIGURED (tenant1..tenant10, manifests/backend.yaml, owner 2026-12-01):
+  # the tenant must be one of them (checked below); "onboarded" = its VirtualNetwork exists (GUI act or a previous apply)
   groups    = [for g in coalesce(data.aifabrics-v1_backend.gpu.spec.gpu_isolation_groups, []) : g.name]
-  onboarded = contains(local.groups, var.tenant)
+  onboarded = data.http.tenant_vn.status_code == 200
+}
+
+# no services provider in this project ⇒ EDA REST: 200 = the tenant's VirtualNetwork exists, 404 = not onboarded
+data "http" "tenant_vn" {
+  url             = "${var.eda_url}/apps/services.eda.nokia.com/v2/namespaces/neocloud/virtualnetworks/${var.tenant}"
+  insecure        = true
+  request_headers = { Authorization = "Bearer ${local.eda_token}" }
+  lifecycle {
+    postcondition {
+      condition     = contains([200, 404], self.status_code)
+      error_message = "EDA answered HTTP ${self.status_code} for VirtualNetwork ${var.tenant}."
+    }
+  }
+}
+
+resource "terraform_data" "tenant_group" {
+  input = var.tenant
+  lifecycle {
+    precondition {
+      condition     = contains(local.groups, var.tenant)
+      error_message = "${var.tenant} has no isolation group in Backend gpu-backend (pre-configured: ${join(", ", local.groups)})."
+    }
+  }
 }
 
 # fail at plan, before anything is sent, when there are not enough free GPUs

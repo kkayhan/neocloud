@@ -8,7 +8,8 @@ The internet variant (gui/tenant2-internet.yaml, owner 2026-11-12) left with the
 
 Each file = EVERY object the onboarding touches, as the full object you create or edit in the EDA GUI:
   1. the tenant's own objects        = templates/tenant.yaml.tftpl (the SAME template Terraform renders)
-  2. the shared objects it edits      = the repo baseline (manifests/*.yaml) + the tenant2 additions (owner Q4 B)
+  2. the shared objects it edits      = the repo baseline (manifests/*.yaml) + the tenant2 additions (owner Q4 B); NOT the
+                                        Backend: groups tenant1..tenant10 are pre-configured (owner 2026-12-01)
   3. the GPU bookings                 = the GPU rail Interfaces with label backend=tenant2 (4 GPUs: the first 4 free ones of the
                                         baseline = GPU 1-4 of GPU Server 3, the same 4 Terraform picks with gpus = 4)
 Terraform makes exactly these changes, but sends the shared edits + bookings as JSON patches (terraform/crs.tf).
@@ -69,9 +70,9 @@ def build(leak):
         vn = next(d for d in own.split("\n---\n") if "kind: VirtualNetwork" in d)
         own = "\n".join(l for l in vn.splitlines() if "routeLeaking:" not in l) + "\n"
     shared = []
+    # NO Backend edit: its isolation groups tenant1..tenant10 are pre-configured (manifests/backend.yaml, owner 2026-12-01)
     be = find(M / "backend.yaml", "Backend", "gpu-backend")
-    be["spec"]["gpuIsolationGroups"].append({"name": t, "interfaceSelectors": [f"role=gpu,backend={t}"]})
-    shared.append(("EDIT Backend gpu-backend: gpuIsolationGroups += " + t, be))
+    assert t in [x["name"] for x in be["spec"]["gpuIsolationGroups"]], f"{t} has no pre-configured isolation group"
     if leak:
         pol = find(M / "leaking.yaml", "Policy", "leak-shared-import")
         pol["spec"]["statements"].append({"name": t, "match": {"prefixSet": f"{t}-subnet"}, "action": {"policyResult": "Accept"}})
@@ -96,8 +97,7 @@ def build(leak):
 # neocloud {t} onboarding, GUI act {'WITH' if leak else 'WITHOUT'} route leaking. Every object the onboarding touches:
 #   NEW   {new}
 #         (router {t}-vrf on the 4 frontend leaves, bridge domain, anycast gateway {v['gateway']}, VLAN {v['vlan']})
-#   EDIT  {' · '.join(x[0].split(':')[0][5:] for x in shared)}
-#   EDIT  {len(GPUS)} GPU rail Interfaces: add label backend={t} (= book {booked})
+{('#   EDIT  ' + ' · '.join(x[0].split(':')[0][5:] for x in shared) + chr(10)) if shared else ''}#   EDIT  {len(GPUS)} GPU rail Interfaces: add label backend={t} (= book {booked})
 {effect}# GUI: create the NEW objects (YAML editor of each resource form, or Basket), edit the EDIT objects in their forms
 # (the full edited object is below, the change is named above each one). Same result by CLI:
 #   kubectl apply -f <this file>   (or edactl apply in the toolbox)

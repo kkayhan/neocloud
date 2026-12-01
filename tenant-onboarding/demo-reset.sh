@@ -2,7 +2,8 @@
 # neocloud — reset the tenant onboarding demo to the baseline (tenant1 only, 8 free GPUs), whatever made tenant2:
 #   1 Terraform state present        ⇒ terraform destroy (GPU releases + EDA revert of the network transaction)
 #   2 tenant2 objects still present ⇒ GUI act or a merged merge request: delete tenant2's own objects, put the shared
-#     objects back to the repo baseline (backend.yaml, leaking.yaml), remove the backend=tenant2 GPU labels
+#     objects back to the repo baseline (backend.yaml = groups tenant1..10 pre-configured, leaking.yaml), remove the
+#     backend=tenant2 GPU labels · 2b release GPUs labelled backend=tenant3..tenant10 (backend-only tenants)
 #   3 the tenant login (cluster-wide EDA user / group / cluster role; the namespace role is deleted with step 2)
 #   4 server side: hosts.sh parks the released GPU pods · brownfield folder forgets tenant1 (never destroys it)
 #   bash tenant-onboarding/demo-reset.sh                 reset the demo on a running lab
@@ -25,13 +26,15 @@ else
 fi
 
 echo "== 2 leftover tenant2 objects (GUI act / merged merge request)"
+# baseline Backend = the pre-configured isolation groups tenant1..tenant10 of the repo manifest (owner 2026-12-01)
+BASE_GROUPS=$(grep -oE 'name: tenant[0-9]+' "$M/backend.yaml" | awk '{print $2}' | tr '\n' ' ' | sed 's/ $//')
 if [ $LAB_DESTROY = yes ]; then echo "   skipped (lab destroy)"
 # any tenant2 trace counts: a half-done GUI act can leave only the PrefixSet/Policies (found 2026-11-16: reset said "none")
 elif $K -n $NS get virtualnetworks.services.eda.nokia.com tenant2 >/dev/null 2>&1 || \
    $K -n $NS get prefixsets.routingpolicies.eda.nokia.com tenant2-subnet >/dev/null 2>&1 || \
    $K -n $NS get policys.routingpolicies.eda.nokia.com leak-tenant2-export >/dev/null 2>&1 || \
    $K -n $NS get policys.routingpolicies.eda.nokia.com leak-tenant2-import >/dev/null 2>&1 || \
-   [ "$($K -n $NS get backends.aifabrics.eda.nokia.com gpu-backend -o jsonpath='{.spec.gpuIsolationGroups[*].name}' 2>/dev/null)" != tenant1 ] || \
+   [ "$($K -n $NS get backends.aifabrics.eda.nokia.com gpu-backend -o jsonpath='{.spec.gpuIsolationGroups[*].name}' 2>/dev/null)" != "$BASE_GROUPS" ] || \
    $K -n $NS get policys.routingpolicies.eda.nokia.com leak-shared-import -o jsonpath='{.spec.statements[*].name}' 2>/dev/null | grep -qw tenant2 || \
    [ -n "$($K -n $NS get interfaces.interfaces.eda.nokia.com -l role=gpu,backend=tenant2 -o name 2>/dev/null)" ]; then
   $K -n $NS delete virtualnetworks.services.eda.nokia.com tenant2 --ignore-not-found
@@ -41,6 +44,17 @@ elif $K -n $NS get virtualnetworks.services.eda.nokia.com tenant2 >/dev/null 2>&
   for i in $($K -n $NS get interfaces.interfaces.eda.nokia.com -l role=gpu,backend=tenant2 -o name); do $K -n $NS label "$i" backend-; done
 else
   echo "   none"
+fi
+echo "== 2b GPUs booked for tenant3..tenant10 (backend-only tenants, one label each)"
+if [ $LAB_DESTROY = yes ]; then echo "   skipped (lab destroy)"
+else
+  n=0
+  for t in $(seq 3 10); do
+    for i in $($K -n $NS get interfaces.interfaces.eda.nokia.com -l role=gpu,backend=tenant$t -o name 2>/dev/null); do
+      $K -n $NS label "$i" backend- >/dev/null && n=$((n+1))
+    done
+  done
+  echo "   released: $n"
 fi
 
 echo "== 3 tenant login (EDA user / group / roles tenant2)"

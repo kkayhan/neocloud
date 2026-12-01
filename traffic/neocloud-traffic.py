@@ -10,7 +10,8 @@ traffic on the next `start`:
   backend   per tenant: booked GPUs paired in order (GPU G with GPU G+1 of the same server = different rails ⇒
             rail leaf -> E/W spines -> rail leaf), iperf3 IPv6 over the rail NICs, 2 streams each (ECMP spread),
             at most --pairs pairs per tenant
-  storage   each tenant's lowest booked GPU -> a storage server (frontend leg, route leaking)
+  storage   each tenant's lowest booked GPU -> a storage server (frontend leg, route leaking; tenant1/2 only:
+            tenant3..10 = backend-only)
   shared    shared-service -> storage-2, routed inside the shared-services VPC (since 2026-12-01: the DCI flow
             shared-service-2 -> shared-service and the internet ping from fw-1 left with DC2 and the internet)
 Ports 5301-5399 mark this job's iperf3 processes; stop kills only those, never other tools (upgrade/traffic.py, verify.sh).
@@ -78,6 +79,8 @@ def start(rate, pairs):
             bg(a[0], f"ip netns exec gpu{a[1]} iperf3 -6 -c {z[3]}::2 -p {port} -b {rate} -P 2 -t 86400")
             flows.append(f"backend tenant{t}: {a[0]}/gpu{a[1]} -> {z[0]}/gpu{z[1]} (rail {a[1]} -> rail {z[1]})")
             port += 1
+        if t not in NET:   # tenant3..10: backend-only (pre-configured Backend groups, owner 2026-12-01), no frontend leg
+            continue
         s, g = mine[0][0], mine[0][1]
         dst = STORAGE.get(t, STORAGE["1"])
         target = "storage-1" if dst == STORAGE["1"] else "storage-2"

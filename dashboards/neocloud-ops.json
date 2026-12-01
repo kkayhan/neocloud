@@ -65,6 +65,70 @@
                         "value": "tenant2"
                       },
                       {
+                        "label": "tenant3",
+                        "color": "#7c3aed",
+                        "field": "Tenant",
+                        "type": "string",
+                        "criteria": "equal",
+                        "value": "tenant3"
+                      },
+                      {
+                        "label": "tenant4",
+                        "color": "#0f766e",
+                        "field": "Tenant",
+                        "type": "string",
+                        "criteria": "equal",
+                        "value": "tenant4"
+                      },
+                      {
+                        "label": "tenant5",
+                        "color": "#db2777",
+                        "field": "Tenant",
+                        "type": "string",
+                        "criteria": "equal",
+                        "value": "tenant5"
+                      },
+                      {
+                        "label": "tenant6",
+                        "color": "#b45309",
+                        "field": "Tenant",
+                        "type": "string",
+                        "criteria": "equal",
+                        "value": "tenant6"
+                      },
+                      {
+                        "label": "tenant7",
+                        "color": "#4338ca",
+                        "field": "Tenant",
+                        "type": "string",
+                        "criteria": "equal",
+                        "value": "tenant7"
+                      },
+                      {
+                        "label": "tenant8",
+                        "color": "#4d7c0f",
+                        "field": "Tenant",
+                        "type": "string",
+                        "criteria": "equal",
+                        "value": "tenant8"
+                      },
+                      {
+                        "label": "tenant9",
+                        "color": "#0e7490",
+                        "field": "Tenant",
+                        "type": "string",
+                        "criteria": "equal",
+                        "value": "tenant9"
+                      },
+                      {
+                        "label": "tenant10",
+                        "color": "#be123c",
+                        "field": "Tenant",
+                        "type": "string",
+                        "criteria": "equal",
+                        "value": "tenant10"
+                      },
+                      {
                         "label": "free",
                         "color": "#cbd5e1",
                         "field": "Tenant",
@@ -163,6 +227,70 @@
                         "value": "tenant2"
                       },
                       {
+                        "label": "tenant3",
+                        "color": "#7c3aed",
+                        "field": "Tenant",
+                        "type": "string",
+                        "criteria": "equal",
+                        "value": "tenant3"
+                      },
+                      {
+                        "label": "tenant4",
+                        "color": "#0f766e",
+                        "field": "Tenant",
+                        "type": "string",
+                        "criteria": "equal",
+                        "value": "tenant4"
+                      },
+                      {
+                        "label": "tenant5",
+                        "color": "#db2777",
+                        "field": "Tenant",
+                        "type": "string",
+                        "criteria": "equal",
+                        "value": "tenant5"
+                      },
+                      {
+                        "label": "tenant6",
+                        "color": "#b45309",
+                        "field": "Tenant",
+                        "type": "string",
+                        "criteria": "equal",
+                        "value": "tenant6"
+                      },
+                      {
+                        "label": "tenant7",
+                        "color": "#4338ca",
+                        "field": "Tenant",
+                        "type": "string",
+                        "criteria": "equal",
+                        "value": "tenant7"
+                      },
+                      {
+                        "label": "tenant8",
+                        "color": "#4d7c0f",
+                        "field": "Tenant",
+                        "type": "string",
+                        "criteria": "equal",
+                        "value": "tenant8"
+                      },
+                      {
+                        "label": "tenant9",
+                        "color": "#0e7490",
+                        "field": "Tenant",
+                        "type": "string",
+                        "criteria": "equal",
+                        "value": "tenant9"
+                      },
+                      {
+                        "label": "tenant10",
+                        "color": "#be123c",
+                        "field": "Tenant",
+                        "type": "string",
+                        "criteria": "equal",
+                        "value": "tenant10"
+                      },
+                      {
                         "label": "free",
                         "color": "#cbd5e1",
                         "field": "Tenant",
@@ -205,6 +333,70 @@
                         "type": "string",
                         "criteria": "equal",
                         "value": "tenant2"
+                      },
+                      {
+                        "label": "tenant3",
+                        "color": "#7c3aed",
+                        "field": "Tenant",
+                        "type": "string",
+                        "criteria": "equal",
+                        "value": "tenant3"
+                      },
+                      {
+                        "label": "tenant4",
+                        "color": "#0f766e",
+                        "field": "Tenant",
+                        "type": "string",
+                        "criteria": "equal",
+                        "value": "tenant4"
+                      },
+                      {
+                        "label": "tenant5",
+                        "color": "#db2777",
+                        "field": "Tenant",
+                        "type": "string",
+                        "criteria": "equal",
+                        "value": "tenant5"
+                      },
+                      {
+                        "label": "tenant6",
+                        "color": "#b45309",
+                        "field": "Tenant",
+                        "type": "string",
+                        "criteria": "equal",
+                        "value": "tenant6"
+                      },
+                      {
+                        "label": "tenant7",
+                        "color": "#4338ca",
+                        "field": "Tenant",
+                        "type": "string",
+                        "criteria": "equal",
+                        "value": "tenant7"
+                      },
+                      {
+                        "label": "tenant8",
+                        "color": "#4d7c0f",
+                        "field": "Tenant",
+                        "type": "string",
+                        "criteria": "equal",
+                        "value": "tenant8"
+                      },
+                      {
+                        "label": "tenant9",
+                        "color": "#0e7490",
+                        "field": "Tenant",
+                        "type": "string",
+                        "criteria": "equal",
+                        "value": "tenant9"
+                      },
+                      {
+                        "label": "tenant10",
+                        "color": "#be123c",
+                        "field": "Tenant",
+                        "type": "string",
+                        "criteria": "equal",
+                        "value": "tenant10"
                       },
                       {
                         "label": "free",
@@ -251,6 +443,70 @@
                         "value": "tenant2"
                       },
                       {
+                        "label": "tenant3",
+                        "color": "#7c3aed",
+                        "field": "Tenant",
+                        "type": "string",
+                        "criteria": "equal",
+                        "value": "tenant3"
+                      },
+                      {
+                        "label": "tenant4",
+                        "color": "#0f766e",
+                        "field": "Tenant",
+                        "type": "string",
+                        "criteria": "equal",
+                        "value": "tenant4"
+                      },
+                      {
+                        "label": "tenant5",
+                        "color": "#db2777",
+                        "field": "Tenant",
+                        "type": "string",
+                        "criteria": "equal",
+                        "value": "tenant5"
+                      },
+                      {
+                        "label": "tenant6",
+                        "color": "#b45309",
+                        "field": "Tenant",
+                        "type": "string",
+                        "criteria": "equal",
+                        "value": "tenant6"
+                      },
+                      {
+                        "label": "tenant7",
+                        "color": "#4338ca",
+                        "field": "Tenant",
+                        "type": "string",
+                        "criteria": "equal",
+                        "value": "tenant7"
+                      },
+                      {
+                        "label": "tenant8",
+                        "color": "#4d7c0f",
+                        "field": "Tenant",
+                        "type": "string",
+                        "criteria": "equal",
+                        "value": "tenant8"
+                      },
+                      {
+                        "label": "tenant9",
+                        "color": "#0e7490",
+                        "field": "Tenant",
+                        "type": "string",
+                        "criteria": "equal",
+                        "value": "tenant9"
+                      },
+                      {
+                        "label": "tenant10",
+                        "color": "#be123c",
+                        "field": "Tenant",
+                        "type": "string",
+                        "criteria": "equal",
+                        "value": "tenant10"
+                      },
+                      {
                         "label": "free",
                         "color": "#cbd5e1",
                         "field": "Tenant",
@@ -293,6 +549,70 @@
                         "type": "string",
                         "criteria": "equal",
                         "value": "tenant2"
+                      },
+                      {
+                        "label": "tenant3",
+                        "color": "#7c3aed",
+                        "field": "Tenant",
+                        "type": "string",
+                        "criteria": "equal",
+                        "value": "tenant3"
+                      },
+                      {
+                        "label": "tenant4",
+                        "color": "#0f766e",
+                        "field": "Tenant",
+                        "type": "string",
+                        "criteria": "equal",
+                        "value": "tenant4"
+                      },
+                      {
+                        "label": "tenant5",
+                        "color": "#db2777",
+                        "field": "Tenant",
+                        "type": "string",
+                        "criteria": "equal",
+                        "value": "tenant5"
+                      },
+                      {
+                        "label": "tenant6",
+                        "color": "#b45309",
+                        "field": "Tenant",
+                        "type": "string",
+                        "criteria": "equal",
+                        "value": "tenant6"
+                      },
+                      {
+                        "label": "tenant7",
+                        "color": "#4338ca",
+                        "field": "Tenant",
+                        "type": "string",
+                        "criteria": "equal",
+                        "value": "tenant7"
+                      },
+                      {
+                        "label": "tenant8",
+                        "color": "#4d7c0f",
+                        "field": "Tenant",
+                        "type": "string",
+                        "criteria": "equal",
+                        "value": "tenant8"
+                      },
+                      {
+                        "label": "tenant9",
+                        "color": "#0e7490",
+                        "field": "Tenant",
+                        "type": "string",
+                        "criteria": "equal",
+                        "value": "tenant9"
+                      },
+                      {
+                        "label": "tenant10",
+                        "color": "#be123c",
+                        "field": "Tenant",
+                        "type": "string",
+                        "criteria": "equal",
+                        "value": "tenant10"
                       },
                       {
                         "label": "free",

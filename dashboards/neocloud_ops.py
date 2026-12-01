@@ -41,7 +41,11 @@ GOOD, BAD, IDLE, INFO = "#3bb34a", "#c71e1e", "#9aa5b1", "#005aff"
 T1, T2, FREE = "#2563eb", "#ea580c", "#cbd5e1"                 # = Grafana topology tenant colours
 SEV = [("Critical", "critical", "#c71e1e"), ("Major", "major", "#fc7319"),
        ("Minor", "minor", "#ffac0a"), ("Warning", "warning", "#ffe12b")]
-TENANTS = [("tenant1", T1), ("tenant2", T2)]
+# tenant1..tenant10 = the Backend's pre-configured isolation groups (owner 2026-12-01); 3..10 = backend-only tenants.
+# Same colours as the Grafana topology GPU tiles (telemetry/build-dashboard.py TEN).
+TENANTS = [("tenant1", T1), ("tenant2", T2), ("tenant3", "#7c3aed"), ("tenant4", "#0f766e"), ("tenant5", "#db2777"),
+           ("tenant6", "#b45309"), ("tenant7", "#4338ca"), ("tenant8", "#4d7c0f"), ("tenant9", "#0e7490"),
+           ("tenant10", "#be123c")]
 SERVERS = [f"gpu-server-{s}" for s in range(1, 5)]
 RAILS = [f"rail-leaf-{r}" for r in range(1, 5)]
 SPINES = [f"ew-spine-{s}" for s in range(1, 3)]

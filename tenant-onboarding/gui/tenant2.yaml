@@ -2,7 +2,7 @@
 # neocloud tenant2 onboarding, GUI act WITH route leaking. Every object the onboarding touches:
 #   NEW   PrefixSet tenant2-subnet · Policy leak-tenant2-export · Policy leak-tenant2-import · VirtualNetwork tenant2
 #         (router tenant2-vrf on the 4 frontend leaves, bridge domain, anycast gateway 200.200.200.1/24, VLAN 102)
-#   EDIT  Backend gpu-backend · Policy leak-shared-import
+#   EDIT  Policy leak-shared-import
 #   EDIT  4 GPU rail Interfaces: add label backend=tenant2 (= book GPU 1 of GPU Server 3, GPU 2 of GPU Server 3, GPU 3 of GPU Server 3, GPU 4 of GPU Server 3)
 # Effect: tenant2 reaches storage 10.10.10.0/24 + shared-service 10.20.20.0/24 (route leaking), never tenant1.
 # GUI: create the NEW objects (YAML editor of each resource form, or Basket), edit the EDIT objects in their forms
@@ -63,50 +63,6 @@ spec:
         hostRoutePopulate: { dynamic: { populate: true, datapathProgramming: true } }
   vlans:
     - { name: tenant2-vlan102, spec: { bridgeDomain: tenant2-bd, vlanID: "102", interfaceSelectors: [ "frontend=tenant-trunk" ] } }
----
-# EDIT Backend gpu-backend: gpuIsolationGroups += tenant2
-apiVersion: aifabrics.eda.nokia.com/v1
-kind: Backend
-metadata:
-  name: gpu-backend
-  namespace: neocloud
-spec:
-  type:
-    overlay: EVPN
-  asnPool: asn-pool
-  systemPoolIPv4: systemipv4-pool
-  ipMTU: 4200
-  addressAllocation:
-    type: EDAManagedIPv6
-    edaManagedIPv6:
-      leafIndexPoolScope: Global
-      prefixLength: '64'
-  stripes:
-  - name: gpu-backend-leaves
-    stripeID: 1
-    gpuVLAN: 1
-    nodeSelectors:
-    - fabric=backend,role=leaf
-  stripeConnector:
-    name: gpu-backend-spine
-    nodeSelectors:
-    - fabric=backend,role=spine
-    linkSelectors:
-    - role=interSwitch,fabric=backend
-  gpuIsolationGroups:
-  - name: tenant1
-    interfaceSelectors:
-    - role=gpu,backend=tenant1
-  - name: tenant2
-    interfaceSelectors:
-    - role=gpu,backend=tenant2
-  rocev2QoS:
-    ecnSlopeMinThresholdPercent: 5
-    ecnSlopeMaxThresholdPercent: 80
-    ecnMaxDropProbabilityPercent: 100
-    pfcDeadlockDetectionTimerMs: 750
-    pfcDeadlockRecoveryTimerMs: 750
-    queueMaximumBurstSizeBytes: 1024000
 ---
 # EDIT Policy leak-shared-import: statements += tenant2 (shared-services reaches tenant2)
 apiVersion: routingpolicies.eda.nokia.com/v1

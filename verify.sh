@@ -4,7 +4,7 @@
 # ONE datacenter since 2026-12-01 (owner: no DC2, no border leaves / border routers / internet): the old sections
 # 4 edge, 5 internet and 10 DCI are gone (last in git 5f023db); section 4 is now the VRF routing proof.
 # 1 health    Fabric frontend + Backend + VirtualNetworks Up; every ISL Up; every BGP peer Established; deviations 0
-# Tenancy of a GPU = `backend` label (tenant1|tenant2) of its rail Interface (PER GPU since 2026-11-02, owner); the expected results
+# Tenancy of a GPU = `backend` label (tenant1..tenant10) of its rail Interface (PER GPU since 2026-11-02, owner); the expected results
 # are derived from the LIVE labels, so the check stays valid after any booking. A GPU = netns gpuG in its server sim.
 # 2 frontend  every endpoint (3 shared hosts + every booked GPU VM's fe-<tenant> leg) -> a SAMPLE of target addresses
 #             (the hosts + the lowest booked GPU per server and tenant; owner Q1 B 2026-11-02: a full mesh overflowed the
@@ -88,7 +88,8 @@ EP="shared-service - 10.20.20.10 s
 storage-1 - 10.10.10.11 s
 storage-2 - 10.10.10.12 s"
 NETA=100.100.100 NETB=200.200.200
-EP+=$'\n'$(awk -v na=$NETA -v nb=$NETB '$3 != "-" {s = $1; sub(/gpu-server-/, "", s); printf "%s gpu%s %s.%d %s\n", $1, $2, ($3 == "1" ? na : nb), 100 + 10 * s + $2, $3}' <<<"$STATE")
+# GPUs of tenant3..10 (backend-only, pre-configured Backend groups, owner 2026-12-01) have no frontend leg ⇒ not endpoints
+EP+=$'\n'$(awk -v na=$NETA -v nb=$NETB '$3 == "1" || $3 == "2" {s = $1; sub(/gpu-server-/, "", s); printf "%s gpu%s %s.%d %s\n", $1, $2, ($3 == "1" ? na : nb), 100 + 10 * s + $2, $3}' <<<"$STATE")
 # expected result of <source vpc> -> <target vpc> (manifests/leaking.yaml): own VPC OK; tenant <-> shared OK (tenant2 only
 # when it leaks); 1 <-> 2 never
 expect(){ awk -v sv="$1" -v tip="$3" -v tbl="$TBL" '
@@ -141,8 +142,8 @@ for h in $(awk '{print $1}' <<<"$BK" | sort -u); do
   done <<<"$(pings "$h" "${lines[@]}")"
 done
 ok "backend matrix OK / isolated / wrong (tenant1 only: 56/0/0)" "$good / $iso / $bad"; [ $bad -eq 0 ] && [ $good -eq $want ] || rc=1
-ok "GPUs tenant1 / tenant2 / free (baseline 8/0/8)" \
-  "$(awk '$3=="1"' <<<"$STATE" | wc -l) / $(awk '$3=="2"' <<<"$STATE" | wc -l) / $(awk '$3=="-"' <<<"$STATE" | wc -l)"
+ok "GPUs tenant1 / tenant2 / tenant3-10 / free (baseline 8/0/0/8)" \
+  "$(awk '$3=="1"' <<<"$STATE" | wc -l) / $(awk '$3=="2"' <<<"$STATE" | wc -l) / $(awk '$3!="1" && $3!="2" && $3!="-"' <<<"$STATE" | wc -l) / $(awk '$3=="-"' <<<"$STATE" | wc -l)"
 
 echo "== 4 VRF routing (route leaking in the route tables, isolation, no default route)"
 RT='.namespace.node.srl.network-instance.route-table.ipv4-unicast.route fields [route-type, active, preference]'

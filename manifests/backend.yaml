@@ -8,12 +8,17 @@
 #                      dynamicLoadBalancing block is simply left out). Cost (aifabric, measured): ISL ip-mtu =
 #                      ipMTU + 36 = 4236 ⇒ cross-rail IP packets of 4187-4200 B dropped; RoCEv2 4096 fits.
 #   tenants            PER GPU (owner 2026-11-02 "multitenancy at GPU/NIC level similar to aifabric ... use labels";
-#                      was per server, Q8 B): gpuIsolationGroups = Interface label backend=tenant1|tenant2 on each GPU's rail
-#                      NIC (role=gpu, Interface rail-leaf-<G>-ethernet-1-<S> = GPU G of gpu-server-S); no backend label
-#                      = free GPU, parked port (owner R3 A). Baseline (gen-topology.py BASELINE, owner 2026-12-01 Q1): servers
-#                      1 + 2 = tenant1 (8 GPUs), 3 + 4 free = 8 free GPUs for the tenant2 onboarding demo. Booking = relabel
-#                      the Interface (the Backend re-evaluates live), then hosts.sh moves the GPU's host side (or hosts.sh
-#                      --follow does it).
+#                      was per server, Q8 B): gpuIsolationGroups = Interface label backend=tenantN on each GPU's rail NIC
+#                      (role=gpu, Interface rail-leaf-<G>-ethernet-1-<S> = GPU G of gpu-server-S); no backend label = free
+#                      GPU, parked port (owner R3 A). PRE-CONFIGURED tenant1..tenant10 (owner 2026-12-01: "pre-configure
+#                      tenant1 to tenant 10 in ai backend and their labels, so as soon as we assign a label to the interface
+#                      tenant is configured"; until then tenant2's group was added by its onboarding) ⇒ booking a GPU for any
+#                      of them = ONE label edit. An empty group renders nothing (dry run txn 2859: 10 groups, 0 switches
+#                      changed); the tenant's backend ip-vrf appears with its first labelled GPU. Baseline (gen-topology.py
+#                      BASELINE, owner 2026-12-01 Q1): servers 1 + 2 = tenant1 (8 GPUs), 3 + 4 free = 8 free GPUs. Booking =
+#                      relabel the Interface (the Backend re-evaluates live), then hosts.sh moves the GPU's host side (or
+#                      hosts.sh --follow does it). Frontend (VPC, VLAN, /24) exists for tenant1 and, once onboarded, tenant2
+#                      only ⇒ tenant3..10 GPUs = backend only.
 #   addressing         EDAManagedIPv6: one /64 per rail port, leaf ::1, host NIC ::2 (hosts.sh reads them from EDA).
 apiVersion: aifabrics.eda.nokia.com/v1
 kind: Backend
@@ -39,7 +44,15 @@ spec:
     linkSelectors: [ "role=interSwitch,fabric=backend" ]
   gpuIsolationGroups:
     - { name: tenant1, interfaceSelectors: [ "role=gpu,backend=tenant1" ] }
-    # tenant2 group is ADDED by its onboarding (tenant-onboarding/, owner Q4 B 2026-11-12)
+    - { name: tenant2, interfaceSelectors: [ "role=gpu,backend=tenant2" ] }
+    - { name: tenant3, interfaceSelectors: [ "role=gpu,backend=tenant3" ] }
+    - { name: tenant4, interfaceSelectors: [ "role=gpu,backend=tenant4" ] }
+    - { name: tenant5, interfaceSelectors: [ "role=gpu,backend=tenant5" ] }
+    - { name: tenant6, interfaceSelectors: [ "role=gpu,backend=tenant6" ] }
+    - { name: tenant7, interfaceSelectors: [ "role=gpu,backend=tenant7" ] }
+    - { name: tenant8, interfaceSelectors: [ "role=gpu,backend=tenant8" ] }
+    - { name: tenant9, interfaceSelectors: [ "role=gpu,backend=tenant9" ] }
+    - { name: tenant10, interfaceSelectors: [ "role=gpu,backend=tenant10" ] }
   rocev2QoS:
     ecnSlopeMinThresholdPercent: 5
     ecnSlopeMaxThresholdPercent: 80

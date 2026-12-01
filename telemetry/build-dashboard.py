@@ -18,10 +18,10 @@ leaves / border routers / internet, last 28-switch drawing in git 5f023db):
 Hosts are Linux sims without metrics => every host cable binds to the SWITCH port:
 switch->host = switch :out, host->switch = switch :in, host-side dot = switch oper-state.
 Host VPC colours are static (= the `frontend` labels of gen-topology.py FE_HOSTS): green shared-services;
-blue tenant1 / orange tenant2 = GPU tiles.
+blue tenant1 / orange tenant2 / one colour each for the backend-only tenant3..tenant10 = GPU tiles.
 GPU servers (owner 2026-11-02: "GPU Server N" + "multitenancy at GPU/NIC level similar to aifabric ... use labels"):
 neutral card "GPU Server N" + 4 LIVE GPU tiles (GPU G = NIC ethG = rail G): tile fill + tenant pill = the `backend` label of
-the GPU's rail Interface (Export neocloud-tenant, resource mode; tenant1 | tenant2 | free), legend = live GPU count per tenant.
+the GPU's rail Interface (Export neocloud-tenant, resource mode; tenant1..tenant10 | free), legend = live GPU count per tenant.
 
 Usage: python3 telemetry/build-dashboard.py            (deploy: bash deploy.sh --phase grafana)
        python3 telemetry/build-dashboard.py --check    every dataRef against live Prometheus
@@ -47,8 +47,13 @@ W, H = 1680, 1130
 INK, MUTED = "#0f172a", "#64748b"
 C_SPINE, C_LEAF = "#2c3e50", "#e67e22"
 TEN = {"1": ("#dbeafe", "#2563eb"), "2": ("#ffedd5", "#ea580c"), "s": ("#dcfce7", "#16a34a"), None: ("#f1f5f9", "#94a3b8")}
-TNUM = {"1": 1, "2": 2}                              # live tile value: tenant number, 0 = free (no backend label)
-TENANT = {0: TEN[None], 1: TEN["1"], 2: TEN["2"]}
+# tenant3..tenant10 = backend-only tenants (Backend groups pre-configured, owner 2026-12-01): one colour each (card, text);
+# same palette as dashboards/neocloud_ops.py. Green stays shared-services.
+TEN.update({"3": ("#ede9fe", "#7c3aed"), "4": ("#ccfbf1", "#0f766e"), "5": ("#fce7f3", "#db2777"),
+            "6": ("#fef3c7", "#b45309"), "7": ("#e0e7ff", "#4338ca"), "8": ("#ecfccb", "#4d7c0f"),
+            "9": ("#cffafe", "#0e7490"), "10": ("#ffe4e6", "#be123c")})
+TENANTS_N = range(1, 11)                             # live tile value: tenant number, 0 = free (no backend label)
+TENANT = {0: TEN[None], **{n: TEN[str(n)] for n in TENANTS_N}}
 S_SW, S_HOST = 56, 34
 
 H5 = "H5-64O-512"
@@ -384,15 +389,16 @@ for col, lab in [("#4BDD33", "up"), ("#FF3154", "down")]:
 xx += 10
 deco.append(text(xx, ly, "GPUs:", size=12, fill="#475569", weight="700", anchor="start"))
 xx += 44
-for t in (1, 2, 0):                                  # live GPU count per tenant (+ free) = cell gpus:<t>
-    name = {1: "tenant1", 2: "tenant2", 0: "free"}[t]
-    deco.append(f'<rect x="{xx}" y="{ly - 11}" width="64" height="14" rx="7" fill="{TENANT[t][0]}" '
-                f'stroke="{TENANT[t][1]}" stroke-width="1"/>')
-    deco.append(text(xx + 32, ly, name, size=10, fill=TENANT[t][1], weight="700"))
-    pills_svg.append(f'<g id="cell-gpus:{t}">' + pill_html(xx + 80, ly - 4, size=11, word="n",
+for t, name, col in ((1, "tenant1", TENANT[1]), (2, "tenant2", TENANT[2]), ("x", "tenant3-10", TENANT[3]),
+                     (0, "free", TENANT[0])):  # live GPU count per tenant (+ free) = cell gpus:<t>; x = tenant3..10 summed
+    wd = 64 if t != "x" else 76
+    deco.append(f'<rect x="{xx}" y="{ly - 11}" width="{wd}" height="14" rx="7" fill="{col[0]}" '
+                f'stroke="{col[1]}" stroke-width="1"/>')
+    deco.append(text(xx + wd / 2, ly, name, size=10, fill=col[1], weight="700"))
+    pills_svg.append(f'<g id="cell-gpus:{t}">' + pill_html(xx + wd + 16, ly - 4, size=11, word="n",
                      extra=" font-weight: 700; padding: 0px 4px;") + "</g>")
     cells.append((f"gpus:{t}", f"gpus:{t}", "count"))
-    xx += 104
+    xx += wd + 40
 deco.append(text(24, ly - 24, "arrow = direction · pill = live rate per direction · host and backend cables: colour only · "
                  "E/W spine pills = sum of its 4 ISLs (▲ to the rail leaves, ▼ from them) · GPU tile = tenant of that GPU (live EDA label)",
                  size=11, fill="#94a3b8", weight="500", anchor="start"))
@@ -418,8 +424,8 @@ pc += thr("thresholds-tenant-text", [(TENANT[t][1], t) for t in sorted(TENANT)])
 pc += ["  label-config: &label-config", "    separator: replace", "    units: bps", "    decimalPoints: 0",
        "  count-config: &count-config", "    separator: replace", "    units: none", "    decimalPoints: 0",
        "  tenant-config: &tenant-config", "    separator: replace", "    valueMappings:",
-       '      - { value: null, text: "?" }', '      - { value: 0, text: "free" }',
-       '      - { value: 1, text: "T1" }', '      - { value: 2, text: "T2" }']
+       '      - { value: null, text: "?" }', '      - { value: 0, text: "free" }']
+pc += [f'      - {{ value: {n}, text: "T{n}" }}' for n in TENANTS_N]
 pc += ["", "cellIdPreamble: cell-", "cells:"]
 for cid, dref, kind in cells:
     pc += [f"  {cid}:", f"    dataRef: {dref}"]
@@ -467,7 +473,7 @@ RES = f'namespace_resources_cr_interfaces_eda_nokia_com_v1_interface{{{SEL},role
 def tenant_expr():
     """value = tenant number (0 = free) per GPU, keyed <server>:<rail> (= its NIC's Interface CR labels host, rail)."""
     parts = []
-    for name, t in (("", 0), ("tenant1", 1), ("tenant2", 2)):
+    for name, t in [("", 0)] + [(f"tenant{n}", n) for n in TENANTS_N]:
         sel = RES.replace("{t}", name)
         parts.append(f'(label_join(max by (host, rail) ({sel}), "gpu", ":", "host", "rail") * {t})')
     return " or ".join(parts)
@@ -475,6 +481,10 @@ def tenant_expr():
 
 def count_expr(name):
     return f'count({RES.replace("{t}", name)}) or vector(0)'
+
+
+def count_re_expr(regex):
+    return f'count({RES.replace('backend="{t}"', f'backend=~"{regex}"')}) or vector(0)'
 
 
 TARGETS = [
@@ -490,6 +500,7 @@ TARGETS = [
     target("J", count_expr("tenant1"), "gpus:1"),
     target("K", count_expr("tenant2"), "gpus:2"),
     target("L", count_expr(""), "gpus:0"),
+    target("M", count_re_expr("tenant([3-9]|10)"), "gpus:x"),
 ]
 flow = {
     "id": 1, "type": "andrewbmchugh-flow-panel", "title": "", "transparent": True,
@@ -542,10 +553,10 @@ def check():
         print("  MISSING", d)
     down = sorted(d for d in refs if d.startswith("oper-state:") and keys.get(d) == 0)
     print(f"ports down: {len(down)}" + "".join(f"\n  DOWN {d}" for d in down))
-    ten = {0: "free", 1: "T1", 2: "T2"}
+    ten = {0: "free", **{n: f"T{n}" for n in TENANTS_N}}
     for g in GPU:
         print(f"  {g}: " + " ".join(f"G{r}={ten.get(keys.get(f'tenant:{g}:{r}'), '?')}" for r in range(1, RAILS + 1)))
-    print("  GPUs tenant1 / tenant2 / free: " + " / ".join(str(int(keys.get(f"gpus:{t}", -1))) for t in (1, 2, 0)))
+    print("  GPUs tenant1 / tenant2 / tenant3-10 / free: " + " / ".join(str(int(keys.get(f"gpus:{t}", -1))) for t in (1, 2, "x", 0)))
     return 1 if miss else 0
 
 

@@ -53,8 +53,10 @@ Who reaches whom:
    then with Terraform (dry run at plan time, one transaction at apply, revert on destroy, or a merge request that a
    human approves). The switches end up identical either way. See [`tenant-onboarding/README.md`](tenant-onboarding/README.md).
 3. **GPUs booked one by one.** A tenant books single GPUs, not whole servers. The tenant of a GPU is one label on its
-   switch port (`backend=tenant1|tenant2`); without the label the GPU is free and its port is parked. Booking, moving
-   or releasing a GPU is one label change: one EDA transaction, and the GPU has its addresses within seconds.
+   switch port (`backend=tenant1` up to `backend=tenant10`); without the label the GPU is free and its port is parked.
+   The GPU backend has the tenants `tenant1` to `tenant10` built in, so booking, moving or releasing a GPU is one label
+   change: one EDA transaction, and the GPU has its addresses within seconds. tenant1 and tenant2 also get a frontend
+   network; tenant3 to tenant10 live in the GPU backend only.
 4. **Tenant isolation, with shared services.** Each tenant is its own VRF; tenants never see each other's routes,
    not even two GPUs of different tenants in the same server. Storage and shared services are reachable from every
    tenant through route leaking, which is not transitive, so tenants still cannot reach each other through them.
@@ -176,7 +178,7 @@ Every tool uses the connection saved by `./deploy.sh`; run them from the reposit
    NeoCloud Lookup: filter icon → IP `100.100.100.111` (GPU 1 of GPU Server 1) shows the leaf the GPU sits behind and
    every VRF that holds its route; copy its MAC from the result into the MAC box to see the port it was learned on.
 3. **Onboard tenant2 by hand.** Follow the click list in [`tenant-onboarding/README.md`](tenant-onboarding/README.md):
-   four new objects, two small edits, four GPU labels. Commit, run `bash hosts.sh gpu-server-3`, and show the
+   four new objects, one small edit, four GPU labels. Commit, run `bash hosts.sh gpu-server-3`, and show the
    result: on the dashboard tenant2 appears with 4 GPUs; `./neocloud-ssh -c 'ping -c2 10.10.10.11' gpu-server-3/gpu1`
    reaches storage; the same GPU cannot reach tenant1 (`ping -c2 100.100.100.111`).
 4. **Revert it.** Transactions → the onboarding transaction → Revert. tenant2 is gone from every switch.
@@ -188,7 +190,8 @@ Every tool uses the connection saved by `./deploy.sh`; run them from the reposit
    in the GUI, Interfaces → `rail-leaf-3-ethernet-1-4` → add label `backend=tenant1` (or
    `.state/kubectl -n neocloud label interfaces.interfaces.eda.nokia.com rail-leaf-3-ethernet-1-4 backend=tenant1`).
    One transaction later the GPU has its addresses and its tile on the Grafana map turns blue. Remove the label to
-   release it.
+   release it. For a brand-new tenant, label two free GPUs `backend=tenant3`: EDA builds tenant3's backend network on
+   their rail leaves, the two GPUs reach each other, and no other tenant reaches them.
 7. **Alarms.** Watch the alert receiver, then shut a port: `./neocloud-ssh -c 'ip link set eth1 down' storage-1`, and
    `up` again 30 seconds later. Then `./miswire.sh on` for the cabling alarm.
 8. **The fabric upgrade.** In the GUI: Workflows → Deploy Image Pipeline → Create, Node Profile `srlinux-ghcr-26.7.2`,

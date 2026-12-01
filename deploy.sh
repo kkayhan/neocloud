@@ -121,7 +121,7 @@ phase_fabrics(){
 }
 
 phase_backend(){
-  log "PHASE backend — aifabrics Backend gpu-backend (stripe gpu-backend-leaves + connector gpu-backend-spine, EVPN, tenant1; tenant2 is onboarded live by the demo, tenant-onboarding/)"
+  log "PHASE backend — aifabrics Backend gpu-backend (stripe gpu-backend-leaves + connector gpu-backend-spine, EVPN, isolation groups tenant1..tenant10 pre-configured: a GPU label alone books a GPU; tenant2's frontend is onboarded live by the demo, tenant-onboarding/)"
   $K apply -f "$M/backend.yaml" || return 1
   wait_resource_field "$NS" backends.aifabrics.eda.nokia.com/gpu-backend '{.status.operationalState}' Up 600
 }

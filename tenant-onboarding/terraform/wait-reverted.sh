@@ -2,7 +2,9 @@
 # neocloud — wait until EDA has finished reverting one of the tenant's transactions (called by Terraform, deliver.tf).
 # WHY: core-v1_transaction's destroy only POSTs the revert and returns while EDA is still publishing it; a re-create
 # right after (gpus 2 → 4) failed with CrValidationErrorTypeDuplicate (txn 1162 still OK-Publishing, 2026-11-12).
-#   wait-reverted.sh network <tenant>          done when the Backend has no group <tenant> and no VirtualNetwork <tenant>
+#   wait-reverted.sh network <tenant>          done when VirtualNetwork <tenant> is gone and Policy leak-shared-import has
+#                                              no statement <tenant> (NOT the Backend group: groups tenant1..10 are
+#                                              pre-configured since 2026-12-01 and stay; the old group check timed out)
 #   wait-reverted.sh gpu <interface> <server>  done when the GPU rail Interface has no backend label; then hosts.sh parks
 #                                              that GPU's pod on <server>
 set -uo pipefail
@@ -11,9 +13,9 @@ source "$HERE/../../lib/connect.sh"; nc_resolve
 what="$1" t="$2" left=""
 for i in $(seq 1 60); do
   if [ "$what" = network ]; then
-    g=$($KUBECTL -n neocloud get backends.aifabrics.eda.nokia.com gpu-backend -o jsonpath='{.spec.gpuIsolationGroups[*].name}' 2>/dev/null)
+    st=$($KUBECTL -n neocloud get policys.routingpolicies.eda.nokia.com leak-shared-import -o jsonpath='{.spec.statements[*].name}' 2>/dev/null)
     v=$($KUBECTL -n neocloud get virtualnetworks.services.eda.nokia.com "$t" --ignore-not-found -o name 2>/dev/null)
-    left=""; [[ " $g " == *" $t "* ]] && left="group $t "; [ -n "$v" ] && left+="VirtualNetwork $t"
+    left=""; [[ " $st " == *" $t "* ]] && left="leak-shared-import statement $t "; [ -n "$v" ] && left+="VirtualNetwork $t"
   else
     left=$($KUBECTL -n neocloud get interfaces.interfaces.eda.nokia.com "$t" -o jsonpath='{.metadata.labels.backend}' 2>/dev/null)
   fi
