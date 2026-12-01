@@ -1,0 +1,437 @@
+{
+  "name": "NeoCloud Lookup",
+  "displayName": "NeoCloud Lookup",
+  "uuid": "2afb3ef9-01eb-5fb9-a58a-81af683904be",
+  "version": "1.0.0",
+  "builderVersion": "1.2.0",
+  "showNavigationToolbar": true,
+  "screens": [
+    {
+      "name": "NeoCloud Lookup",
+      "uuid": "9df1b3e4-b911-50ef-9e05-c552780b96e1",
+      "type": "screen",
+      "screenType": "dashboard",
+      "url": "Dashboard-0",
+      "partOfNav": true,
+      "startScreen": true,
+      "showFilterBar": true,
+      "queryFilters": [
+        {
+          "id": "b46141ff-dd8a-5e57-911e-7998ea5dab9d",
+          "name": "IP",
+          "type": "string"
+        },
+        {
+          "id": "3a737c1f-c239-524b-b3c0-1892ee7b664b",
+          "name": "MAC",
+          "type": "string"
+        }
+      ],
+      "components": [
+        {
+          "uuid": "3900a594-fd09-5f1e-8a19-21f2bf1ee7ba",
+          "name": "",
+          "type": "flexRow",
+          "flexDirection": "row",
+          "components": [
+            {
+              "id": "dashletCount",
+              "uuid": "5f0f9214-7da2-5b98-8b28-77382d6bc88c",
+              "name": "",
+              "type": "dashletCount",
+              "title": "IPv4: where is it attached",
+              "subtitle": "Local = the host's own switch, EVPN = learned remotely",
+              "width": 300,
+              "height": 200,
+              "componentConfiguration": {
+                "apiConfiguration": {
+                  "api": ".namespace.node.srl.interface.subinterface.ipv4.arp.neighbor fields [ .namespace.node.name as \"Switch\", .namespace.node.srl.interface.name as \"Interface\", .namespace.node.srl.interface.subinterface.index as \"Sub\", ipv4-address as \"IP\", link-layer-address as \"MAC\", origin as \"Origin\", .namespace.name as \"Namespace\" ] where (.namespace.name = \"neocloud\" and ipv4-address ~ \"^${IP}$\") order by [ origin ascending ]",
+                  "queryType": "eql",
+                  "requestType": "get"
+                },
+                "additionalConfiguration": {
+                  "children": [
+                    {
+                      "label": "Local",
+                      "color": "#3bb34a",
+                      "field": "Origin",
+                      "type": "string",
+                      "criteria": "equal",
+                      "value": "dynamic"
+                    },
+                    {
+                      "label": "EVPN",
+                      "color": "#005aff",
+                      "field": "Origin",
+                      "type": "string",
+                      "criteria": "equal",
+                      "value": "evpn"
+                    }
+                  ]
+                }
+              },
+              "parentFlexType": "row",
+              "fillWidth": false,
+              "showTotal": false,
+              "totalLast": false,
+              "verticalList": false,
+              "showPercentage": false
+            },
+            {
+              "id": "dashletDataView",
+              "uuid": "d6bdfaf5-7df6-5167-b34e-0acc5193dd39",
+              "name": "",
+              "type": "dashletDataView",
+              "title": "IPv4 neighbours (ARP)",
+              "subtitle": "Every switch that has the IP in its ARP table. Origin dynamic = the host's own switch (via its IRB), evpn = learned from that switch. Put the MAC in the MAC box to find the port",
+              "width": 900,
+              "height": 350,
+              "parentFlexType": "row",
+              "fillWidth": true,
+              "showStatusBar": true,
+              "showFilters": true,
+              "componentConfiguration": {
+                "apiConfiguration": {
+                  "api": ".namespace.node.srl.interface.subinterface.ipv4.arp.neighbor fields [ .namespace.node.name as \"Switch\", .namespace.node.srl.interface.name as \"Interface\", .namespace.node.srl.interface.subinterface.index as \"Sub\", ipv4-address as \"IP\", link-layer-address as \"MAC\", origin as \"Origin\", .namespace.name as \"Namespace\" ] where (.namespace.name = \"neocloud\" and ipv4-address ~ \"^${IP}$\") order by [ origin ascending ]",
+                  "queryType": "eql",
+                  "requestType": "get"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "uuid": "fecaa9c4-6511-540c-9672-fab999e6ae13",
+          "name": "",
+          "type": "flexRow",
+          "flexDirection": "row",
+          "components": [
+            {
+              "id": "dashletDataView",
+              "uuid": "d833bf61-0cc4-52ac-bb84-c004f9dd9778",
+              "name": "",
+              "type": "dashletDataView",
+              "title": "IPv4 route tables",
+              "subtitle": "Every switch and VRF that holds the IP or prefix. Origin VRF ≠ VRF = leaked copy (route leaking), route type arp-nd = the host's own switch. Also: 10.10.10.* or 100.100.100.0/24",
+              "width": 1200,
+              "height": 400,
+              "parentFlexType": "row",
+              "fillWidth": true,
+              "showStatusBar": true,
+              "showFilters": true,
+              "componentConfiguration": {
+                "apiConfiguration": {
+                  "api": ".namespace.node.srl.network-instance.route-table.ipv4-unicast.route fields [ .namespace.node.name as \"Switch\", .namespace.node.srl.network-instance.name as \"VRF\", ipv4-prefix as \"Prefix\", route-type as \"Route type\", origin-network-instance as \"Origin VRF\", active as \"Active\", route-owner as \"Owner\", id as \"Route ID\", .namespace.name as \"Namespace\" ] where (.namespace.name = \"neocloud\" and ipv4-prefix ~ \"^${IP}(/|$)\") order by [ .namespace.node.srl.network-instance.name ascending ]",
+                  "queryType": "eql",
+                  "requestType": "get"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "uuid": "33f83775-3e59-58c6-aab0-93afcb6d0f61",
+          "name": "",
+          "type": "flexRow",
+          "flexDirection": "row",
+          "components": [
+            {
+              "id": "dashletDataView",
+              "uuid": "f0cf9669-88f5-569f-9d30-ded6b80196a6",
+              "name": "",
+              "type": "dashletDataView",
+              "title": "IPv6 neighbours (ND)",
+              "subtitle": "GPU backend addresses (fd00:100:<server><rail>:<gpu>::2) and other IPv6 hosts",
+              "width": 600,
+              "height": 300,
+              "parentFlexType": "row",
+              "fillWidth": true,
+              "showStatusBar": true,
+              "showFilters": true,
+              "componentConfiguration": {
+                "apiConfiguration": {
+                  "api": ".namespace.node.srl.interface.subinterface.ipv6.neighbor-discovery.neighbor fields [ .namespace.node.name as \"Switch\", .namespace.node.srl.interface.name as \"Interface\", .namespace.node.srl.interface.subinterface.index as \"Sub\", ipv6-address as \"IP\", link-layer-address as \"MAC\", origin as \"Origin\", .namespace.name as \"Namespace\" ] where (.namespace.name = \"neocloud\" and ipv6-address ~ \"(?i)^${IP}$\") order by [ origin ascending ]",
+                  "queryType": "eql",
+                  "requestType": "get"
+                }
+              }
+            },
+            {
+              "id": "dashletDataView",
+              "uuid": "84f51b46-14ff-58c4-9f29-43fd43701270",
+              "name": "",
+              "type": "dashletDataView",
+              "title": "IPv6 route tables",
+              "subtitle": "Every switch and VRF that holds the IPv6 prefix. GPU ports have no host routes: type the port's /64, e.g. fd00:100:101:1::/64",
+              "width": 600,
+              "height": 300,
+              "parentFlexType": "row",
+              "fillWidth": true,
+              "showStatusBar": true,
+              "showFilters": true,
+              "componentConfiguration": {
+                "apiConfiguration": {
+                  "api": ".namespace.node.srl.network-instance.route-table.ipv6-unicast.route fields [ .namespace.node.name as \"Switch\", .namespace.node.srl.network-instance.name as \"VRF\", ipv6-prefix as \"Prefix\", route-type as \"Route type\", origin-network-instance as \"Origin VRF\", active as \"Active\", route-owner as \"Owner\", id as \"Route ID\", .namespace.name as \"Namespace\" ] where (.namespace.name = \"neocloud\" and ipv6-prefix ~ \"(?i)^${IP}(/|$)\") order by [ .namespace.node.srl.network-instance.name ascending ]",
+                  "queryType": "eql",
+                  "requestType": "get"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "uuid": "b3fe9c3d-534e-59ac-aab0-b3a25ab03bbd",
+          "name": "",
+          "type": "flexRow",
+          "flexDirection": "row",
+          "components": [
+            {
+              "id": "dashletCount",
+              "uuid": "07371296-3ae9-5c04-ba2e-726f1b447718",
+              "name": "",
+              "type": "dashletCount",
+              "title": "MAC: where is it learned",
+              "subtitle": "Local = learned on a port, EVPN = learned remotely",
+              "width": 300,
+              "height": 200,
+              "componentConfiguration": {
+                "apiConfiguration": {
+                  "api": ".namespace.node.srl.network-instance.bridge-table.mac-table.mac fields [ .namespace.node.name as \"Switch\", .namespace.node.srl.network-instance.name as \"MAC-VRF\", address as \"MAC\", destination as \"Destination\", type as \"Type\", .namespace.name as \"Namespace\" ] where (.namespace.name = \"neocloud\" and address ~ \"(?i)${MAC}\") order by [ type descending ]",
+                  "queryType": "eql",
+                  "requestType": "get"
+                },
+                "additionalConfiguration": {
+                  "children": [
+                    {
+                      "label": "Local",
+                      "color": "#3bb34a",
+                      "field": "Type",
+                      "type": "string",
+                      "criteria": "equal",
+                      "value": "learnt"
+                    },
+                    {
+                      "label": "EVPN",
+                      "color": "#005aff",
+                      "field": "Type",
+                      "type": "string",
+                      "criteria": "equal",
+                      "value": "evpn"
+                    }
+                  ]
+                }
+              },
+              "parentFlexType": "row",
+              "fillWidth": false,
+              "showTotal": false,
+              "totalLast": false,
+              "verticalList": false,
+              "showPercentage": false
+            },
+            {
+              "id": "dashletDataView",
+              "uuid": "3195e025-8c74-5947-aad0-5ab2bd6ad315",
+              "name": "",
+              "type": "dashletDataView",
+              "title": "MAC tables (every mac-vrf)",
+              "subtitle": "Type learnt + Destination = the switch port (LAG) the MAC sits behind; evpn = remote, Destination = VXLAN tunnel + ESI of the multihomed host",
+              "width": 900,
+              "height": 350,
+              "parentFlexType": "row",
+              "fillWidth": true,
+              "showStatusBar": true,
+              "showFilters": true,
+              "componentConfiguration": {
+                "apiConfiguration": {
+                  "api": ".namespace.node.srl.network-instance.bridge-table.mac-table.mac fields [ .namespace.node.name as \"Switch\", .namespace.node.srl.network-instance.name as \"MAC-VRF\", address as \"MAC\", destination as \"Destination\", type as \"Type\", .namespace.name as \"Namespace\" ] where (.namespace.name = \"neocloud\" and address ~ \"(?i)${MAC}\") order by [ type descending ]",
+                  "queryType": "eql",
+                  "requestType": "get"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "uuid": "9590ef06-8631-5681-9808-d06554cc16a5",
+          "name": "",
+          "type": "flexRow",
+          "flexDirection": "row",
+          "components": [
+            {
+              "id": "dashletDataView",
+              "uuid": "745ec0f4-f966-5150-9a19-892fa918b814",
+              "name": "",
+              "type": "dashletDataView",
+              "title": "IPv4 addresses of this MAC (ARP)",
+              "subtitle": "Which IP the MAC answers for, per switch",
+              "width": 600,
+              "height": 300,
+              "parentFlexType": "row",
+              "fillWidth": true,
+              "showStatusBar": true,
+              "showFilters": true,
+              "componentConfiguration": {
+                "apiConfiguration": {
+                  "api": ".namespace.node.srl.interface.subinterface.ipv4.arp.neighbor fields [ .namespace.node.name as \"Switch\", .namespace.node.srl.interface.name as \"Interface\", .namespace.node.srl.interface.subinterface.index as \"Sub\", ipv4-address as \"IP\", link-layer-address as \"MAC\", origin as \"Origin\", .namespace.name as \"Namespace\" ] where (.namespace.name = \"neocloud\" and link-layer-address ~ \"(?i)${MAC}\") order by [ origin ascending ]",
+                  "queryType": "eql",
+                  "requestType": "get"
+                }
+              }
+            },
+            {
+              "id": "dashletDataView",
+              "uuid": "ed43c114-d913-5eec-a0b4-e043a020109d",
+              "name": "",
+              "type": "dashletDataView",
+              "title": "IPv6 addresses of this MAC (ND)",
+              "subtitle": "Which IPv6 addresses (incl. link-local) the MAC answers for",
+              "width": 600,
+              "height": 300,
+              "parentFlexType": "row",
+              "fillWidth": true,
+              "showStatusBar": true,
+              "showFilters": true,
+              "componentConfiguration": {
+                "apiConfiguration": {
+                  "api": ".namespace.node.srl.interface.subinterface.ipv6.neighbor-discovery.neighbor fields [ .namespace.node.name as \"Switch\", .namespace.node.srl.interface.name as \"Interface\", .namespace.node.srl.interface.subinterface.index as \"Sub\", ipv6-address as \"IP\", link-layer-address as \"MAC\", origin as \"Origin\", .namespace.name as \"Namespace\" ] where (.namespace.name = \"neocloud\" and link-layer-address ~ \"(?i)${MAC}\") order by [ origin ascending ]",
+                  "queryType": "eql",
+                  "requestType": "get"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "uuid": "c2169a0a-3ea0-52f0-839d-18d50838f5d1",
+          "name": "",
+          "type": "flexRow",
+          "flexDirection": "row",
+          "components": [
+            {
+              "id": "dashletCount",
+              "uuid": "620f3c13-f9db-5763-afc3-f091596fd8b4",
+              "name": "",
+              "type": "dashletCount",
+              "title": "BGP sessions",
+              "subtitle": "All switches, all VRFs (no box needed)",
+              "width": 300,
+              "height": 200,
+              "componentConfiguration": {
+                "apiConfiguration": {
+                  "api": ".namespace.node.srl.network-instance.protocols.bgp.neighbor fields [ session-state as \"State\" ] where (.namespace.name = \"neocloud\")",
+                  "queryType": "eql",
+                  "requestType": "get"
+                },
+                "additionalConfiguration": {
+                  "children": [
+                    {
+                      "label": "Up",
+                      "color": "#3bb34a",
+                      "field": "State",
+                      "type": "string",
+                      "criteria": "equal",
+                      "value": "established"
+                    },
+                    {
+                      "label": "Down",
+                      "color": "#c71e1e",
+                      "field": "State",
+                      "type": "string",
+                      "criteria": "not_equal",
+                      "value": "established"
+                    }
+                  ]
+                }
+              },
+              "parentFlexType": "row",
+              "fillWidth": false,
+              "showTotal": false,
+              "totalLast": false,
+              "verticalList": false,
+              "showPercentage": false
+            },
+            {
+              "id": "dashletDataView",
+              "uuid": "419bd740-6fba-5834-bfea-41db5147579e",
+              "name": "",
+              "type": "dashletDataView",
+              "title": "BGP sessions not established",
+              "subtitle": "Empty = every session is up",
+              "width": 900,
+              "height": 250,
+              "parentFlexType": "row",
+              "fillWidth": true,
+              "showStatusBar": true,
+              "showFilters": true,
+              "componentConfiguration": {
+                "apiConfiguration": {
+                  "api": ".namespace.node.srl.network-instance.protocols.bgp.neighbor fields [ .namespace.node.name as \"Switch\", .namespace.node.srl.network-instance.name as \"VRF\", peer-address as \"Peer\", peer-as as \"Peer AS\", peer-group as \"Group\", session-state as \"State\", last-established as \"Established since\", .namespace.name as \"Namespace\" ] where (.namespace.name = \"neocloud\" and session-state != \"established\") order by [ .namespace.node.name ascending ]",
+                  "queryType": "eql",
+                  "requestType": "get"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "uuid": "74184f1f-9918-5516-9d97-83e651d4aa07",
+          "name": "",
+          "type": "flexRow",
+          "flexDirection": "row",
+          "components": [
+            {
+              "id": "dashletDataView",
+              "uuid": "8de36747-c2fb-5a48-992f-4a996b994b91",
+              "name": "",
+              "type": "dashletDataView",
+              "title": "BGP sessions with the peer in the IP box",
+              "subtitle": "e.g. 100.64.0.1 (border router link) or fe80::… (unnumbered fabric peers)",
+              "width": 1200,
+              "height": 250,
+              "parentFlexType": "row",
+              "fillWidth": true,
+              "showStatusBar": true,
+              "showFilters": true,
+              "componentConfiguration": {
+                "apiConfiguration": {
+                  "api": ".namespace.node.srl.network-instance.protocols.bgp.neighbor fields [ .namespace.node.name as \"Switch\", .namespace.node.srl.network-instance.name as \"VRF\", peer-address as \"Peer\", peer-as as \"Peer AS\", peer-group as \"Group\", session-state as \"State\", last-established as \"Established since\", .namespace.name as \"Namespace\" ] where (.namespace.name = \"neocloud\" and peer-address ~ \"(?i)^${IP}(%|$)\")",
+                  "queryType": "eql",
+                  "requestType": "get"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "uuid": "fe402753-e3fb-508d-bca8-39698c9288f0",
+          "name": "",
+          "type": "flexRow",
+          "flexDirection": "row",
+          "components": [
+            {
+              "id": "dashletDataView",
+              "uuid": "4ac5b1f0-0f12-5f7e-9ccc-25e73f1e8646",
+              "name": "",
+              "type": "dashletDataView",
+              "title": "All established BGP sessions",
+              "subtitle": "Underlay + EVPN in the default VRF, border router sessions in VRFs internet / edge. Use the column filters to narrow down",
+              "width": 1200,
+              "height": 450,
+              "parentFlexType": "row",
+              "fillWidth": true,
+              "showStatusBar": true,
+              "showFilters": true,
+              "componentConfiguration": {
+                "apiConfiguration": {
+                  "api": ".namespace.node.srl.network-instance.protocols.bgp.neighbor fields [ .namespace.node.name as \"Switch\", .namespace.node.srl.network-instance.name as \"VRF\", peer-address as \"Peer\", peer-as as \"Peer AS\", peer-group as \"Group\", session-state as \"State\", last-established as \"Established since\", .namespace.name as \"Namespace\" ] where (.namespace.name = \"neocloud\" and session-state = \"established\") order by [ .namespace.node.name ascending ]",
+                  "queryType": "eql",
+                  "requestType": "get"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

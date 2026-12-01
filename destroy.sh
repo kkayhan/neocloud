@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # neocloud — remove the whole lab: Backend, NetworkTopology, the EDA namespace (switches, hosts, pools,
 # every service object), plus the eda-system objects the lab owns (licence ConfigMap, topology grouping,
-# dashboard HttpProxy neocloud-grafana + Export CRs neocloud-*, upgrade pipeline), the EDA GUI dashboard + navigation
+# dashboard HttpProxy neocloud-grafana + Export CRs neocloud-*, upgrade pipeline), the EDA GUI dashboards + navigation
 # panel and the EDA user terraform. Kept: the Prometheus exporter + notifiers apps (others may use them), files on disk.
 #   ./destroy.sh [--yes]                            asks for the EDA URL, admin login, kubeconfig (saved answers = defaults)
 #   demo.py --cluster kind|talos neocloud destroy   build host: no questions (pinned mode)
@@ -51,6 +51,7 @@ log "  (Grafana/Prometheus pods go with ns $NS)"
 $K -n eda-system delete configmap neocloud-srl-sim-license --ignore-not-found
 $K -n eda-system delete httpproxy neocloud-grafana --ignore-not-found
 python3 "$HERE/dashboards/neocloud_ops.py" remove || true   # EDA GUI dashboard NeoCloud Operations (shared user storage)
+python3 "$HERE/dashboards/neocloud_lookup.py" remove || true   # EDA GUI dashboard NeoCloud Lookup
 python3 "$HERE/dashboards/nav_panel.py" remove || true      # its navigation panel NeoCloud
 $K -n eda-system delete pipelinedefinition neocloud-upgrade-pipeline --ignore-not-found   # upgrade/ (Artifact srlinux-ghcr-26.7.2 kept)
 $K delete -f "$HERE/telemetry/exports.yaml" --ignore-not-found 2>/dev/null

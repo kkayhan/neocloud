@@ -5,6 +5,7 @@
       "icon": "Dashboard",
       "apps": [
         {"name": "NeoCloud Operations", "uiLabel": "NeoCloud Operations", "uiCategory": "NeoCloud", "navTarget": {"edaRoute": "dashboards", "targetReference": {"name": "NeoCloud Operations", "fileName": "neocloud-ops.json", "type": "shared", "source": "User Storage"}}},
+        {"name": "NeoCloud Lookup", "uiLabel": "NeoCloud Lookup", "uiCategory": "NeoCloud", "navTarget": {"edaRoute": "dashboards", "targetReference": {"name": "NeoCloud Lookup", "fileName": "neocloud-lookup.json", "type": "shared", "source": "User Storage"}}},
         {"name": "live-topology", "uiLabel": "Live Topology (Grafana)", "uiCategory": "NeoCloud", "navTarget": {"edaRoute": "external", "useNewTab": true, "targetReference": "/core/httpproxy/v1/neocloud-grafana/d/neocloud-topology/"}},
         {"name": "transactions", "navTarget": {"edaRoute": "transactions"}, "uiPanel": "main", "uiCategory": "NeoCloud", "access": {"type": "none"}, "uiLabel": "Transactions"},
         {"name": "merge-requests", "navTarget": {"edaRoute": "merge-requests"}, "uiPanel": "main", "uiCategory": "NeoCloud", "access": {"type": "table", "path": ".cluster.config-engine.v1.merge-request", "namespaced": true}, "uiLabel": "Merge Requests"}

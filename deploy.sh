@@ -251,9 +251,11 @@ phase_grafana(){
 phase_dashboard(){
   # EDA GUI dashboard "NeoCloud Operations" (owner 2026-11-16 Q1-Q4 A): shared file designs/neocloud-ops.json in EDA
   # user storage, every tile a live EQL query. Repo file wins: every deploy republishes it (GUI edits are overwritten).
-  # + the shared navigation panel "NeoCloud" that opens it (owner 2026-11-16 Q1 B short demo menu, Q3 A deploy publishes)
-  log "PHASE dashboard — EDA GUI dashboard NeoCloud Operations + navigation panel NeoCloud (shared)"
+  # + dashboard "NeoCloud Lookup" (owner 2026-12-01: type an IP or MAC, see where the fabric knows it; BGP sessions)
+  # + the shared navigation panel "NeoCloud" that opens both (owner 2026-11-16 Q1 B short demo menu, Q3 A deploy publishes)
+  log "PHASE dashboard — EDA GUI dashboards NeoCloud Operations + NeoCloud Lookup, navigation panel NeoCloud (shared)"
   python3 "$HERE/dashboards/neocloud_ops.py" publish || return 1
+  python3 "$HERE/dashboards/neocloud_lookup.py" publish || return 1
   KUBECTL="$K" python3 "$HERE/dashboards/nav_panel.py" publish
 }
 

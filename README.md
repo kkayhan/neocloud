@@ -82,7 +82,8 @@ Who reaches whom:
    rail leaf is upgraded.
 10. **Live views.** A Grafana map of the whole lab (the picture above) with live traffic on every cable and every GPU
     coloured by its tenant, and an EDA GUI dashboard, **NeoCloud Operations** (GPU capacity per tenant, tenant networks, backend
-    health, isolation proof, alarms), with its own short navigation menu **NeoCloud**.
+    health, isolation proof, alarms), plus **NeoCloud Lookup** (type an IP or MAC and see every switch, VRF, ARP and MAC
+    table that knows it; BGP sessions), with their own short navigation menu **NeoCloud**.
 
 ## What you need
 
@@ -190,7 +191,9 @@ Every tool uses the connection saved by `./deploy.sh`; run them from the reposit
    that is the whole input for its switches. Topologies → Physical, grouping **NeoCloud tiers**, shows the lab in tiers.
 2. **The operations dashboard.** NeoCloud → NeoCloud Operations: 12 GPUs booked, 20 free, every switch in sync, the
    isolation table proving that each tenant VRF holds only its own subnet plus the shared services. Start
-   `python3 traffic/neocloud-traffic.py start` and the traffic tiles and the Grafana map light up.
+   `python3 traffic/neocloud-traffic.py start` and the traffic tiles and the Grafana map light up. Then NeoCloud →
+   NeoCloud Lookup: filter icon → IP `100.100.100.111` shows the leaf the host sits on and every VRF that holds its
+   route; MAC `06:57:d3:66:44:8c` shows the port (the MAC differs per deploy: take it from the IP result).
 3. **Onboard tenant2 by hand.** Follow the click list in [`tenant-onboarding/README.md`](tenant-onboarding/README.md):
    four new objects, two small edits, four GPU labels. Commit, run `bash hosts.sh gpu-server-2`, and show the
    result: on the dashboard tenant2 appears with 4 GPUs; `./neocloud-ssh -c 'ping -c2 10.10.10.11' gpu-server-2/gpu5`
