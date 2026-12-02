@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 """neocloud — traffic matrix for the fabric upgrade/downgrade (owner 2026-11-09 Q5: "minimal traffic impact").
 
-6 flows at baseline, 8 with tenant2 onboarded (its 2 flows start only when their GPUs carry backend=tenant2, read live
-at start; 2026-11-17), 10 pings/s each, chosen among paths that SHOULD work (neocloud isolates tenants on purpose, so an all-pairs
-mesh would be mostly 'loss' by design). Each ping runs INSIDE the source simulator (iputils ping -D -O: timestamped
-replies + "no answer yet" lines) and writes /tmp/nbup-<flow>.log there; this script only starts, reads and stops them.
-ONE datacenter since 2026-12-01 (owner): the DCI, internet and fw-1 flows are gone (last in git 5f023db).
+Flows are chosen at `start` from the LIVE lab (since 2026-12-01 the baseline books no GPU; tenants come from
+tenant-onboarding/terraform + python), 10 pings/s each, only along paths that SHOULD work (tenants are isolated on purpose):
+  storage, shared-svc     storage-1 -> storage-2 (L2) and -> shared-service (routed in VRF shared-services): always
+  per tenant (first 3 tenants with booked GPUs, lowest GPU numbers first):
+    shared-tN   lowest GPU -> its storage server (only when tenant N's VPC exists and leaks)
+    fe-tN       GPU -> another GPU of the tenant, frontend N.N.N.<GPU number> (only when its VPC exists)
+    be-tN       GPU -> a GPU of the tenant on another rail, backend /64 (offline by design while its rail's tranche runs)
+The chosen list is kept in /tmp/neocloud-upgrade-flows.json until `stop` (report/watch read it). Each ping runs INSIDE the
+source simulator (iputils ping -D -O: timestamped replies + "no answer yet" lines) and writes /tmp/nbup-<flow>.log there.
 
-  traffic.py start            start all flows (restarts any running)
+  traffic.py start            choose + start the flows (restarts any running)
   traffic.py watch [-i 1]     live table (refresh every second, owner 2026-11-17): lost so far, longest gap, last reply age (Ctrl-C leaves the pings running)
   traffic.py report [--json]  per-flow sent / lost / longest gap + every gap with its UTC time (attribute to tranches)
   traffic.py stop             report, then stop the pings
@@ -28,32 +32,49 @@ def _kubectl(root):
 
 
 K = _kubectl(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-# id, source sim, netns (GPU VM) or "", ping args, what it proves, upgrade tranche that takes it offline (or ""),
-# [optional] GPU Interfaces that must carry backend=tenant2 (else the flow is skipped: tenant2 = onboarded by the demo only)
-FLOWS = [
-    # one subnet per tenant since 2026-11-12: tenant1 100.100.100.0/24, tenant2 200.200.200.0/24; shared-services ip-vrf =
-    # storage 10.10.10.0/24 + shared-service 10.20.20.0/24 (all on leaf-1/2 since 2026-12-01) ⇒ tenant frontend endpoints =
-    # the GPU VMs' frontend legs (leaf-3/4); baseline tenant1 = GPU 1-4 of servers 1 + 2, tenant2 (onboarded) = server 3
-    ("storage",    "storage-1",    "",     "10.10.10.12",                   "storage-1 -> storage-2 (leaf-1/2, L2)", ""),
-    ("shared-svc", "storage-1",    "",     "10.20.20.10",                   "storage -> shared-service (routed inside VRF shared-services)", ""),
-    ("shared-t1",  "gpu-server-1", "gpu3", "10.10.10.11",                   "tenant1 GPU 3 of server 1 -> storage-1 (leaf-3/4 -> 1/2, route leaking)", ""),
-    ("shared-t1b", "gpu-server-2", "gpu2", "10.20.20.10",                   "tenant1 GPU 2 of server 2 -> shared-service (route leaking)", ""),
-    ("gpu-fe",     "gpu-server-1", "gpu2", "100.100.100.121",               "tenant1 frontend: GPU 2 of server 1 -> GPU 1 of server 2", ""),
-    ("be-t1",      "gpu-server-2", "gpu1", "-6 fd00:100:201:1::2",          "backend tenant1 rail 1 -> rail 2 (E/W spines)", "a"),
-    # tenant2 with 4 GPUs = GPU 1-4 of GPU Server 3 (Terraform / GUI files; with route leaking for shared-t2)
-    ("shared-t2",  "gpu-server-3", "gpu1", "10.10.10.12",                   "tenant2 GPU 1 of server 3 -> storage-2 (route leaking)", "",
-     ["rail-leaf-1-ethernet-1-3"]),
-    ("be-t2",      "gpu-server-3", "gpu3", "-6 fd00:100:401:3::2",          "backend tenant2 rail 3 -> rail 4", "b",
-     ["rail-leaf-3-ethernet-1-3", "rail-leaf-4-ethernet-1-3"]),
-]
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+STATE = "/tmp/neocloud-upgrade-flows.json"
+STORAGE = {1: "192.168.10.11", 0: "192.168.10.12"}            # tenant N % 2 -> storage server (as traffic/neocloud-traffic.py)
+GROUP = {1: "a", 2: "a", 3: "b", 4: "b"}                       # rail -> upgrade tranche (upgrade/setup.sh: rails <= 2 = a)
 LOG = "/tmp/nbup-{}.log"
 NOLOG = "__nbup_nolog__"
 
 
-def tenant2_gpus():
-    r = subprocess.run([K, "-n", "neocloud", "get", "interfaces.interfaces.eda.nokia.com", "-l", "role=gpu,backend=tenant2",
-                        "-o", "jsonpath={.items[*].metadata.name}"], capture_output=True, text=True, timeout=60)
-    return set(r.stdout.split())
+def choose():
+    """[(id, source sim, netns, ping args, what, tranche that takes it offline)] from the live bookings + VPCs"""
+    fl = [("storage", "storage-1", "", "192.168.10.12", "storage-1 -> storage-2 (leaf-1/2, L2)", ""),
+          ("shared-svc", "storage-1", "", "192.168.20.10", "storage -> shared-service (routed inside VRF shared-services)", "")]
+    script = f"K={K}; NS=neocloud; eval \"$(sed -n '/^gpu_state(){{/,/^}}/p' {ROOT}/hosts.sh)\"; gpu_state"
+    rows = [l.split() for l in subprocess.run(["bash", "-c", script], capture_output=True, text=True).stdout.splitlines()]
+    gpus = sorted((int(t), 10 * int(h.rsplit("-", 1)[1]) + int(g), h, int(g), p)
+                  for h, g, t, p in (r for r in rows if len(r) == 4) if t != "-" and p != "-")
+    vns = json.loads(subprocess.run([K, "-n", "neocloud", "get", "virtualnetworks.services.eda.nokia.com", "-o", "json"],
+                                    capture_output=True, text=True).stdout or '{"items": []}')["items"]
+    vpc = {v["metadata"]["name"][6:]: bool(v["spec"]["routers"][0]["spec"].get("routeLeaking")) for v in vns
+           if v["metadata"]["name"].startswith("tenant")}
+    for t in sorted({g[0] for g in gpus})[:3]:
+        mine = [g for g in gpus if g[0] == t]
+        _, num, host, rail, _ = mine[0]
+        if str(t) in vpc:
+            if vpc[str(t)]:
+                fl.append((f"shared-t{t}", host, f"gpu{rail}", STORAGE[t % 2],
+                           f"tenant{t} GPU {num} -> storage (leaf-3/4 -> 1/2, route leaking)", ""))
+            if len(mine) > 1:
+                o = mine[1]
+                fl.append((f"fe-t{t}", host, f"gpu{rail}", f"{t}.{t}.{t}.{o[1]}", f"tenant{t} frontend: GPU {num} -> GPU {o[1]}", ""))
+        other = next((g for g in mine[1:] if g[3] != rail), None)
+        if other:
+            tr = "".join(sorted({GROUP[rail], GROUP[other[3]]}))
+            fl.append((f"be-t{t}", host, f"gpu{rail}", f"-6 {other[4]}::2",
+                       f"backend tenant{t} GPU {num} (rail {rail}) -> GPU {other[1]} (rail {other[3]})", "+".join(tr)))
+    return fl
+
+
+def flows():
+    try:
+        return [tuple(f) for f in json.load(open(STATE))]
+    except (OSError, ValueError):
+        return choose()
 
 
 def sh(host, ns, cmd, check=False):
@@ -67,18 +88,20 @@ def sh(host, ns, cmd, check=False):
 
 def start():
     stop_pings()
-    t2, n, skipped = tenant2_gpus(), 0, []
-    for fid, host, ns, args, _, _, *need in FLOWS:
-        if need and not set(need[0]) <= t2:
-            sh(host, ns, f"rm -f {LOG.format(fid)}"); skipped.append(fid); continue   # old log would show in report
-        sh(host, ns, f"nohup ping -D -O -n -i 0.1 -W 1 {args} </dev/null >{LOG.format(fid)} 2>&1 &", check=True); n += 1
-    print(f"started {n} flows at {dt.datetime.now(dt.timezone.utc):%H:%M:%S} UTC (10 pps each)"
-          + (f"; skipped {', '.join(skipped)} (tenant2 not onboarded)" if skipped else ""))
+    fl = choose()
+    json.dump(fl, open(STATE, "w"))
+    for fid, host, ns, args, _, _ in fl:
+        sh(host, ns, f"nohup ping -D -O -n -i 0.1 -W 1 {args} </dev/null >{LOG.format(fid)} 2>&1 &", check=True)
+    print(f"started {len(fl)} flows at {dt.datetime.now(dt.timezone.utc):%H:%M:%S} UTC (10 pps each)"
+          + ("" if len(fl) > 2 else "; no booked GPU: book GPUs first for tenant flows"))
 
 
 def stop_pings():
-    for host, ns in sorted({(f[1], f[2]) for f in FLOWS}):
+    fl = flows()
+    for host, ns in sorted({(f[1], f[2]) for f in fl}):
         sh(host, ns, "pkill -f \"ping -D -O -n -i 0.1\" ; true")
+    for fid, host, ns, *_ in fl:
+        sh(host, ns, f"rm -f {LOG.format(fid)}")
 
 
 RX = re.compile(r"^\[(\d+\.\d+)\] (?:\d+ bytes from .*icmp_seq=(\d+)|no answer yet for icmp_seq=(\d+))")
@@ -116,11 +139,12 @@ def parse(text):
 def collect():
     # all logs read IN PARALLEL (one kubectl exec per flow ≈ 0.3-0.5 s; sequential = several s ⇒ too slow for a 1 s
     # watch, owner 2026-11-17)
-    with ThreadPoolExecutor(max_workers=len(FLOWS)) as ex:
-        texts = list(ex.map(lambda f: sh(f[1], f[2], f"cat {LOG.format(f[0])} 2>/dev/null || echo {NOLOG}"), FLOWS))
+    fl = flows()
+    with ThreadPoolExecutor(max_workers=len(fl)) as ex:
+        texts = list(ex.map(lambda f: sh(f[1], f[2], f"cat {LOG.format(f[0])} 2>/dev/null || echo {NOLOG}"), fl))
     out = {}
-    for (fid, host, ns, args, what, tr, *_), text in zip(FLOWS, texts):
-        if text.strip() != NOLOG:   # skipped flow (tenant2 not onboarded) = no log = no row
+    for (fid, host, ns, args, what, tr), text in zip(fl, texts):
+        if text.strip() != NOLOG:   # no log = flow not started = no row
             out[fid] = {**parse(text), "what": what, "offline_in": tr}
     return out
 
@@ -163,6 +187,10 @@ def main():
                 print(f"  gap {fid:11} {dt.datetime.fromtimestamp(t, dt.timezone.utc):%H:%M:%S} UTC  {sec:.1f} s")
     if a.action == "stop":
         stop_pings()
+        try:
+            os.remove(STATE)
+        except OSError:
+            pass
 
 
 if __name__ == "__main__":

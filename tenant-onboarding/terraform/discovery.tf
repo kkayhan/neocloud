@@ -1,70 +1,77 @@
-# ---- discovery: read the live fabric, decide which GPUs the tenant gets -------------------------------------------
-# A GPU = one rail Interface (role=gpu, host=gpu-server-S, rail=G): GPU G of GPU Server S, leaf port rail-leaf-G e1-S.
-# Free GPU = no backend label (parked port, the Backend renders nothing for it). Booking = add label backend=<tenant>.
-# GOTCHA interfaces-v1 1.1.0: the data source's labelselector is sent as `labelselector`, EDA 26.8.2 only honours
-# `labelSelector` ⇒ the filter is ignored (all 164 Interfaces come back, measured 2026-11-12) ⇒ we filter here.
-data "interfaces-v1_interface_list" "all" {
-  namespace = "neocloud"
+# ---- discovery: which switch port is GPU <number>? Read from the network itself (LLDP), checked against EDA ---------
+# Owner 2026-12-01 Q6 A + R2-Q6 A (strict, same rule as aifabric 2026-11-18): a GPU's port = the rail-leaf port whose
+# LLDP neighbour announces it (system name gpu-server-S, port ethG ⇒ GPU SG). EDA's labels on that port (host, rail)
+# must name the same GPU, and exactly one port may claim it; otherwise the WHOLE plan is refused (both views printed),
+# so nothing is ever booked on top of a miscabling.
+# Read with EDA's REST API (EQL query + Interface list) through the http provider: Nokia's core-v1 EQL data source
+# returns empty rows (eda-terraform skill) and no Nokia provider exposes LLDP neighbours as a list.
+locals {
+  range    = ["1", "2", "3", "4", "5"] # Terraform's tenants (owner R3-Q3 B); 6-10 = the python tool
+  auth_hdr = { Authorization = "Bearer ${local.eda_token}" }
+  lldp_q = join(" ", [".namespace.node.srl.system.lldp.interface.neighbor fields [system-name, port-id]",
+  "where (.namespace.node.name ~ \"^rail-leaf-\" and .namespace.node.srl.system.lldp.interface.name ~ \"^ethernet-1/[0-9]+$\")"])
 }
 
-data "aifabrics-v1_backend" "gpu" {
-  namespace = "neocloud"
-  name      = "gpu-backend"
+data "http" "lldp" {
+  url             = "${var.eda_url}/core/query/v1/eql?namespaces=neocloud&query=${urlencode(local.lldp_q)}"
+  insecure        = true
+  request_headers = local.auth_hdr
+  lifecycle {
+    postcondition {
+      condition     = self.status_code == 200
+      error_message = "EDA LLDP query failed (HTTP ${self.status_code}): ${self.response_body}"
+    }
+  }
+}
+
+data "http" "gpu_ports" {
+  url             = "${var.eda_url}/apps/interfaces.eda.nokia.com/v1/namespaces/neocloud/interfaces?labelSelector=${urlencode("role=gpu")}"
+  insecure        = true
+  request_headers = local.auth_hdr
+  lifecycle {
+    postcondition {
+      condition     = self.status_code == 200
+      error_message = "EDA Interface list failed (HTTP ${self.status_code}): ${self.response_body}"
+    }
+  }
 }
 
 locals {
-  labels = { for i in data.interfaces-v1_interface_list.all.items : i.metadata.name => coalesce(i.metadata.labels, {}) }
-  gpu_ports = {
-    for n, l in local.labels : n => {
-      server = tonumber(trimprefix(lookup(l, "host", "gpu-server-0"), "gpu-server-"))
-      gpu    = tonumber(lookup(l, "rail", "0"))
-      tenant = lookup(l, "backend", "")
-    } if lookup(l, "role", "") == "gpu"
+  # LLDP view: GPU number => [ports that see it] (a list: a miscabling can make two ports claim one GPU)
+  lldp = {
+    for r in jsondecode(data.http.lldp.response_body).data :
+    tostring(10 * tonumber(trimprefix(r["system-name"], "gpu-server-")) + tonumber(trimprefix(r["port-id"], "eth"))) =>
+    "${r[".namespace.node.name"]}-${replace(r[".namespace.node.srl.system.lldp.interface.name"], "/", "-")}"...
+    if can(regex("^gpu-server-[0-9]+$", r["system-name"])) && can(regex("^eth[0-9]+$", r["port-id"]))
   }
-  # stable order = GPU Server 1..4, GPU 1..4 (sort key "SS-GG|name"). Already ours first, then free ones ⇒ a re-plan
-  # after the apply picks the same GPUs (they now carry our label) ⇒ no churn; gpus = 6 after 4 = same 4 + next 2 free.
-  key       = { for n, p in local.gpu_ports : n => format("%02d-%02d|%s", p.server, p.gpu, n) }
-  mine      = [for k in sort([for n, p in local.gpu_ports : local.key[n] if p.tenant == var.tenant]) : split("|", k)[1]]
-  free      = [for k in sort([for n, p in local.gpu_ports : local.key[n] if p.tenant == ""]) : split("|", k)[1]]
-  candidate = concat(local.mine, local.free)
-  booked    = slice(local.candidate, 0, min(var.gpus, length(local.candidate)))
-  servers   = sort(distinct([for n in local.booked : "gpu-server-${local.gpu_ports[n].server}"]))
-  # the Backend's isolation groups are PRE-CONFIGURED (tenant1..tenant10, manifests/backend.yaml, owner 2026-12-01):
-  # the tenant must be one of them (checked below); "onboarded" = its VirtualNetwork exists (GUI act or a previous apply)
-  groups    = [for g in coalesce(data.aifabrics-v1_backend.gpu.spec.gpu_isolation_groups, []) : g.name]
-  onboarded = data.http.tenant_vn.status_code == 200
+  # EDA view: port => its labels; GPU number the topology says sits on that port
+  ports    = { for i in jsondecode(data.http.gpu_ports.response_body).items : i.metadata.name => coalesce(i.metadata.labels, {}) }
+  labelled = { for n, l in local.ports : n => tostring(10 * tonumber(trimprefix(lookup(l, "host", "gpu-server-0"), "gpu-server-")) + tonumber(lookup(l, "rail", "0"))) }
+
+  # the file: GPU number => tenant id
+  want = merge([for t, v in var.tenants : { for g in v.gpus : tostring(g) => t }]...)
+  # its port, only when LLDP and EDA agree (else the check below refuses the plan)
+  port = { for g, t in local.want : g => local.lldp[g][0] if length(lookup(local.lldp, g, [])) == 1 && try(local.labelled[local.lldp[g][0]], "") == g }
+
+  bad_lldp = [for g, t in local.want : format("GPU %s: LLDP sees it on %s; EDA labels there say GPU %s", g,
+    length(lookup(local.lldp, g, [])) == 0 ? "no port (no LLDP neighbour announces it)" : join(" + ", local.lldp[g]),
+  length(lookup(local.lldp, g, [])) == 0 ? "-" : join(" / ", [for p in local.lldp[g] : lookup(local.labelled, p, "?")])) if !contains(keys(local.port), g)]
+  # ownership (owner R3-Q3 B): a wanted GPU already booked by a tenant outside Terraform's range = the python tool's
+  owner   = { for g, p in local.port : g => lookup(local.ports[p], "backend", "") }
+  foreign = [for g, o in local.owner : "GPU ${g} is booked by ${o} (python tool's range 6-10)" if o != "" && !contains([for n in local.range : "tenant${n}"], o)]
 }
 
-# no services provider in this project ⇒ EDA REST: 200 = the tenant's VirtualNetwork exists, 404 = not onboarded
-data "http" "tenant_vn" {
-  url             = "${var.eda_url}/apps/services.eda.nokia.com/v2/namespaces/neocloud/virtualnetworks/${var.tenant}"
-  insecure        = true
-  request_headers = { Authorization = "Bearer ${local.eda_token}" }
-  lifecycle {
-    postcondition {
-      condition     = contains([200, 404], self.status_code)
-      error_message = "EDA answered HTTP ${self.status_code} for VirtualNetwork ${var.tenant}."
-    }
-  }
-}
-
-resource "terraform_data" "tenant_group" {
-  input = var.tenant
+# whole-plan refusal before anything is sent: every resource depends on this
+resource "terraform_data" "checks" {
+  input = local.want
   lifecycle {
     precondition {
-      condition     = contains(local.groups, var.tenant)
-      error_message = "${var.tenant} has no isolation group in Backend gpu-backend (pre-configured: ${join(", ", local.groups)})."
+      condition     = length(local.bad_lldp) == 0
+      error_message = "LLDP and EDA disagree, nothing changed (fix the cabling or the topology first):\n  ${join("\n  ", local.bad_lldp)}"
     }
-  }
-}
-
-# fail at plan, before anything is sent, when there are not enough free GPUs
-resource "terraform_data" "gpu_capacity" {
-  input = local.booked
-  lifecycle {
     precondition {
-      condition     = length(local.candidate) >= var.gpus
-      error_message = "Asked for ${var.gpus} GPUs, but only ${length(local.free)} are free (+ ${length(local.mine)} already ${var.tenant}'s)."
+      condition     = length(local.foreign) == 0
+      error_message = "GPUs owned by another tool, nothing changed:\n  ${join("\n  ", local.foreign)}"
     }
   }
 }

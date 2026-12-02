@@ -121,7 +121,7 @@ phase_fabrics(){
 }
 
 phase_backend(){
-  log "PHASE backend — aifabrics Backend gpu-backend (stripe gpu-backend-leaves + connector gpu-backend-spine, EVPN, isolation groups tenant1..tenant10 pre-configured: a GPU label alone books a GPU; tenant2's frontend is onboarded live by the demo, tenant-onboarding/)"
+  log "PHASE backend — aifabrics Backend gpu-backend (stripe gpu-backend-leaves + connector gpu-backend-spine, EVPN, isolation groups tenant1..tenant10 pre-configured: a GPU label alone books a GPU; every GPU free at deploy)"
   $K apply -f "$M/backend.yaml" || return 1
   wait_resource_field "$NS" backends.aifabrics.eda.nokia.com/gpu-backend '{.status.operationalState}' Up 600
 }
@@ -137,11 +137,11 @@ if st=="Up" or (st=="Degraded" and oth==0 and s.get("numSubinterfacesOperDown")=
 print(st); sys.exit(1)' "$1" >/dev/null; }
 
 phase_vpcs(){
-  log "PHASE vpcs — leaking.yaml (who reaches what) + one VirtualNetwork per VPC on the 4 frontend leaves: tenant1 100.100.100.0/24 (tenant2 = onboarded live by the demo, tenant-onboarding/), shared-services (storage + shared-service), route leaking"
+  log "PHASE vpcs — leaking.yaml (shared side of the route leaking, pre-configured for tenants 1-10) + VirtualNetwork shared-services (storage 192.168.10.0/24 + shared-service 192.168.20.0/24) on the 4 frontend leaves; NO tenant VPC (created on demand by tenant-onboarding/terraform + python)"
   # leaking.yaml FIRST: every leak PrefixSet/Policy (vpcs.yaml references them; owner redesign 2026-11-12)
   $K apply -f "$M/leaking.yaml" -f "$M/vpcs.yaml" || return 1
   local vn rc=0
-  for vn in tenant1 shared-services; do
+  for vn in shared-services; do
     local i; for i in $(seq 1 60); do vn_ok $vn && break; sleep 5; done
     vn_ok $vn && echo "  VirtualNetwork $vn ok" || { err "VirtualNetwork $vn not Up"; rc=1; }
   done
@@ -312,7 +312,7 @@ phase_twin(){
 }
 
 phase_users(){
-  log "PHASE users — EDA user terraform (group system-administrator) = the identity of tenant-onboarding/terraform (owner Q2 A 2026-11-12)"
+  log "PHASE users — EDA users terraform + orchestrator (group system-administrator) = the identities of tenant-onboarding/terraform + tenant-onboarding/python"
   python3 "$HERE/tenant-onboarding/terraform-user.py" ensure
 }
 

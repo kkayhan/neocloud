@@ -41,7 +41,7 @@ GOOD, BAD, IDLE, INFO = "#3bb34a", "#c71e1e", "#9aa5b1", "#005aff"
 T1, T2, FREE = "#2563eb", "#ea580c", "#cbd5e1"                 # = Grafana topology tenant colours
 SEV = [("Critical", "critical", "#c71e1e"), ("Major", "major", "#fc7319"),
        ("Minor", "minor", "#ffac0a"), ("Warning", "warning", "#ffe12b")]
-# tenant1..tenant10 = the Backend's pre-configured isolation groups (owner 2026-12-01); 3..10 = backend-only tenants.
+# tenant1..tenant10 = the Backend's pre-configured isolation groups (owner 2026-12-01), created on demand by the tools.
 # Same colours as the Grafana topology GPU tiles (telemetry/build-dashboard.py TEN).
 TENANTS = [("tenant1", T1), ("tenant2", T2), ("tenant3", "#7c3aed"), ("tenant4", "#0f766e"), ("tenant5", "#db2777"),
            ("tenant6", "#b45309"), ("tenant7", "#4338ca"), ("tenant8", "#4d7c0f"), ("tenant9", "#0e7490"),
@@ -232,8 +232,9 @@ def dashboard():
                     ' ipv4-prefix as "Subnet", count(ipv4-prefix) as "Switches" ]'
                     # active only: each switch also holds a standby EVPN copy of its own subnet (counted 2 per switch until 2026-12-01)
                     f' where ({IN_NS} and active = "true" and .namespace.node.srl.network-instance.name != "mgmt" and '
-                    + any_of("ipv4-prefix", ["100.100.100.0/24", "200.200.200.0/24", "10.10.10.0/24",
-                                             "10.20.20.0/24", "0.0.0.0/0"])
+                    # tenant N = N.N.N.0/24 (owner 2026-12-01) + the shared subnets 192.168.10/20.0/24 + any default route
+                    + any_of("ipv4-prefix", [f"{n}.{n}.{n}.0/24" for n in range(1, 11)]
+                             + ["192.168.10.0/24", "192.168.20.0/24", "0.0.0.0/0"])
                     + ') order by [ VRF ascending ]', w=800, h=400),
         count("Configuration drift", "Switch config changed outside EDA (deviations)",
               CR + f'core_eda_nokia_com.v1.deviation fields [ spec.nodeEndpoint as "Switch" ] where ({IN_NS})',

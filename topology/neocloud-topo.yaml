@@ -70,14 +70,14 @@ spec:
     - { name: gpu-server-3, template: host, labels: { host: gpu-server-3, frontend: tenant-trunk, upgrade-isolate: "true" }, endpoints: [ { local: { node: leaf-3, interface: ethernet-1-3 } }, { local: { node: leaf-4, interface: ethernet-1-3 } } ] }
     - { name: gpu-server-4, template: host, labels: { host: gpu-server-4, frontend: tenant-trunk, upgrade-isolate: "true" }, endpoints: [ { local: { node: leaf-3, interface: ethernet-1-4 } }, { local: { node: leaf-4, interface: ethernet-1-4 } } ] }
     # backend rail NICs (single-homed): one per GPU, GPU G = rail G; tenant label = baseline booking
-    - { name: gpu-server-1-gpu1, template: host, labels: { role: gpu, host: gpu-server-1, rail: "1", backend: tenant1 }, endpoints: [ { local: { node: rail-leaf-1, interface: ethernet-1-1 } } ] }
-    - { name: gpu-server-1-gpu2, template: host, labels: { role: gpu, host: gpu-server-1, rail: "2", backend: tenant1 }, endpoints: [ { local: { node: rail-leaf-2, interface: ethernet-1-1 } } ] }
-    - { name: gpu-server-1-gpu3, template: host, labels: { role: gpu, host: gpu-server-1, rail: "3", backend: tenant1 }, endpoints: [ { local: { node: rail-leaf-3, interface: ethernet-1-1 } } ] }
-    - { name: gpu-server-1-gpu4, template: host, labels: { role: gpu, host: gpu-server-1, rail: "4", backend: tenant1 }, endpoints: [ { local: { node: rail-leaf-4, interface: ethernet-1-1 } } ] }
-    - { name: gpu-server-2-gpu1, template: host, labels: { role: gpu, host: gpu-server-2, rail: "1", backend: tenant1 }, endpoints: [ { local: { node: rail-leaf-1, interface: ethernet-1-2 } } ] }
-    - { name: gpu-server-2-gpu2, template: host, labels: { role: gpu, host: gpu-server-2, rail: "2", backend: tenant1 }, endpoints: [ { local: { node: rail-leaf-2, interface: ethernet-1-2 } } ] }
-    - { name: gpu-server-2-gpu3, template: host, labels: { role: gpu, host: gpu-server-2, rail: "3", backend: tenant1 }, endpoints: [ { local: { node: rail-leaf-3, interface: ethernet-1-2 } } ] }
-    - { name: gpu-server-2-gpu4, template: host, labels: { role: gpu, host: gpu-server-2, rail: "4", backend: tenant1 }, endpoints: [ { local: { node: rail-leaf-4, interface: ethernet-1-2 } } ] }
+    - { name: gpu-server-1-gpu1, template: host, labels: { role: gpu, host: gpu-server-1, rail: "1" }, endpoints: [ { local: { node: rail-leaf-1, interface: ethernet-1-1 } } ] }
+    - { name: gpu-server-1-gpu2, template: host, labels: { role: gpu, host: gpu-server-1, rail: "2" }, endpoints: [ { local: { node: rail-leaf-2, interface: ethernet-1-1 } } ] }
+    - { name: gpu-server-1-gpu3, template: host, labels: { role: gpu, host: gpu-server-1, rail: "3" }, endpoints: [ { local: { node: rail-leaf-3, interface: ethernet-1-1 } } ] }
+    - { name: gpu-server-1-gpu4, template: host, labels: { role: gpu, host: gpu-server-1, rail: "4" }, endpoints: [ { local: { node: rail-leaf-4, interface: ethernet-1-1 } } ] }
+    - { name: gpu-server-2-gpu1, template: host, labels: { role: gpu, host: gpu-server-2, rail: "1" }, endpoints: [ { local: { node: rail-leaf-1, interface: ethernet-1-2 } } ] }
+    - { name: gpu-server-2-gpu2, template: host, labels: { role: gpu, host: gpu-server-2, rail: "2" }, endpoints: [ { local: { node: rail-leaf-2, interface: ethernet-1-2 } } ] }
+    - { name: gpu-server-2-gpu3, template: host, labels: { role: gpu, host: gpu-server-2, rail: "3" }, endpoints: [ { local: { node: rail-leaf-3, interface: ethernet-1-2 } } ] }
+    - { name: gpu-server-2-gpu4, template: host, labels: { role: gpu, host: gpu-server-2, rail: "4" }, endpoints: [ { local: { node: rail-leaf-4, interface: ethernet-1-2 } } ] }
     - { name: gpu-server-3-gpu1, template: host, labels: { role: gpu, host: gpu-server-3, rail: "1" }, endpoints: [ { local: { node: rail-leaf-1, interface: ethernet-1-3 } } ] }
     - { name: gpu-server-3-gpu2, template: host, labels: { role: gpu, host: gpu-server-3, rail: "2" }, endpoints: [ { local: { node: rail-leaf-2, interface: ethernet-1-3 } } ] }
     - { name: gpu-server-3-gpu3, template: host, labels: { role: gpu, host: gpu-server-3, rail: "3" }, endpoints: [ { local: { node: rail-leaf-3, interface: ethernet-1-3 } } ] }

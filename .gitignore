@@ -3,10 +3,9 @@
 __pycache__/
 # generated at deploy time from the target EDA's own Deploy Image pipeline (upgrade/build-pipeline.py)
 upgrade/pipeline.yaml
-# Terraform (tenant-onboarding/): provider cache, state, the generated variables, saved plans, generated brownfield HCL
+# Terraform (tenant-onboarding/terraform): provider cache, state, the generated variables (EDA address), saved plans
 .terraform/
 *.tfstate
 *.tfstate.*
 terraform.tfvars
 *.tfplan
-tenant-onboarding/brownfield/tenant1.tf

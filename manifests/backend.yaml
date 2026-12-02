@@ -17,8 +17,8 @@
 #                      changed); the tenant's backend ip-vrf appears with its first labelled GPU. Baseline (gen-topology.py
 #                      BASELINE, owner 2026-12-01 Q1): servers 1 + 2 = tenant1 (8 GPUs), 3 + 4 free = 8 free GPUs. Booking =
 #                      relabel the Interface (the Backend re-evaluates live), then hosts.sh moves the GPU's host side (or
-#                      hosts.sh --follow does it). Frontend (VPC, VLAN, /24) exists for tenant1 and, once onboarded, tenant2
-#                      only ⇒ tenant3..10 GPUs = backend only.
+#                      hosts.sh --follow does it). Frontend (VPC, VLAN 100+N, N.N.N.0/24) = created per tenant by the tools
+#                      (tenant-onboarding/terraform 1-5, python 6-10); a GPU of a tenant without VPC = backend only.
 #   addressing         EDAManagedIPv6: one /64 per rail port, leaf ::1, host NIC ::2 (hosts.sh reads them from EDA).
 apiVersion: aifabrics.eda.nokia.com/v1
 kind: Backend

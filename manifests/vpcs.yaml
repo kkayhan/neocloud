@@ -1,19 +1,15 @@
-# neocloud — tenant VPCs (ONE subnet each, no overlap) + a shared-services VPC, joined only by route leaking.
-# REDESIGN 2026-11-12 (owner): one subnet per tenant ("let's give them a single subnet for simplicity"), easy-to-read
-# blocks (tenant1 100.100.100.0/24, tenant2 200.200.200.0/24), both reach shared-services, never each other.
-# ONE datacenter, NO internet since 2026-12-01 (owner: "remove the DC 2 … remove border leaf and border router and
-# internet"): no DC2 / DCI / border leaves, tenant1's internet (0/0 leaked from VRF internet) and fw-1 are gone
-# (last in git 5f023db). History: 2026-11-02 two VPCs with unique subnets; 2026-11-09 overlapping 10.101/24 +
-# firewall subnet + peering subnets + PE-CE + per-tenant internet exit; 2026-11-12 → 12-01 stretched over DC1 + DC2.
+# neocloud — the BASELINE VPC: shared-services only. Tenant VPCs (tenant1 … tenant10) are NOT in the baseline since
+# 2026-12-01 (owner: "baseline for this usecase should be all GPU's being free … for the frontend nothing is pre
+# provisioned … terraform should also create the correct frontend virtual network"): the tools create them on demand
+# from templates/tenant.yaml.tftpl (Terraform tenants 1-5, python tenants 6-10, GUI act = tenant2).
 #
 #   VPC              subnet             VLAN  hosts
-#   tenant1         100.100.100.0/24   101   GPUs booked by tenant1: .(100 + 10*server + gpu)
-#   tenant2         200.200.200.0/24   102   NOT IN THE BASELINE (owner 2026-11-12): onboarded live by the demo, by hand in
-#                                             the GUI or by Terraform = tenant-onboarding/ (gui/*.yaml, terraform/); the GPU
-#                                             server trunks are pre-cabled (label frontend=tenant-trunk)
+#   tenantN          N.N.N.0/24         100+N GPUs booked by tenantN: N.N.N.<GPU number> (GPU 23 = server 2, GPU 3), gw .1
+#                                             (owner 2026-12-01: VLAN = 100 + tenant ID, subnet N.N.N.0/24)
 #   shared-services  ONE ip-vrf, 2 subnets (owner 2026-11-12: storage = generic shared resource, not per tenant):
-#                    10.10.10.0/24      110   storage-1 .11 · storage-2 .12 (leaf-1/2)
-#                    10.20.20.0/24      111   shared-service .10 (leaf-1/2)
+#                    192.168.10.0/24    110   storage-1 .11 · storage-2 .12 (leaf-1/2)
+#                    192.168.20.0/24    111   shared-service .10 (leaf-1/2)
+#                    (was 10.10.10.0/24 + 10.20.20.0/24 until 2026-12-01: tenant 10 = 10.10.10.0/24, owner R3-Q1 A)
 #   Who reaches what + how the leaking works = manifests/leaking.yaml (Router.spec.routeLeaking below).
 #
 # Each VPC = ONE Router + ONE BridgeDomain + ONE anycast gateway (.1, default MAC) per subnet on every frontend leaf
@@ -21,35 +17,10 @@
 # container (dry-run txn 971).
 # Attachments follow Interface labels (list = OR, comma = AND): frontend=<storage|shared-service> on the host's LAG;
 # GPU servers carry frontend=tenant-trunk (trunk of every tenant VLAN; each GPU VM picks its tenant's VLAN, hosts.sh).
-# Tenant VLANs select ONLY frontend=tenant-trunk since 2026-11-16 (owner Q3 A: no plain tenant host left).
 # IRB settings per eda-lab: learn unsolicited ARP + advertise dynamic ARP/ND + populate dynamic host routes WITH
 # datapath programming (needed by the leaking: host routes leak, not only the subnet); hostRoutePopulate.evpn OFF.
-# ---------- VPC tenant1 ----------
-apiVersion: services.eda.nokia.com/v2
-kind: VirtualNetwork
-metadata: { name: tenant1, namespace: neocloud }
-spec:
-  routers:
-    - name: tenant1-vrf
-      spec:
-        type: EVPNVXLAN
-        description: "VPC tenant1"
-        nodeSelectors: [ "fabric=frontend,role=leaf" ]
-        routeLeaking: { exportPolicy: leak-tenant1-export, importPolicy: leak-tenant1-import }
-  bridgeDomains:
-    - { name: tenant1-bd, spec: { type: EVPNVXLAN, description: "tenant1 100.100.100.0/24" } }
-  irbInterfaces:
-    - name: tenant1-irb
-      spec:
-        router: tenant1-vrf
-        bridgeDomain: tenant1-bd
-        ipAddresses: [ { ipv4Address: { ipPrefix: 100.100.100.1/24, primary: true, anycast: true } } ]
-        ipv4: { learnUnsolicitedARP: Enabled }
-        evpnRouteAdvertisementType: { arpDynamic: true, ndDynamic: true }
-        hostRoutePopulate: { dynamic: { populate: true, datapathProgramming: true } }
-  vlans:
-    - { name: tenant1-vlan101, spec: { bridgeDomain: tenant1-bd, vlanID: "101", interfaceSelectors: [ "frontend=tenant-trunk" ] } }
----
+# History: 2026-11-02 two VPCs; 2026-11-09 overlapping subnets + internet; 2026-11-12 → 12-01 DC1 + DC2; 2026-12-01 one
+# DC, no internet, tenant1 in the baseline until the GPU-tenancy-by-file redesign the same day.
 apiVersion: services.eda.nokia.com/v2
 kind: VirtualNetwork
 metadata: { name: shared-services, namespace: neocloud }
@@ -58,18 +29,18 @@ spec:
     - name: shared-services-vrf
       spec:
         type: EVPNVXLAN
-        description: "VPC shared-services: storage + shared-service subnets in one ip-vrf, reached by tenant1 and tenant2 via route leaking"
+        description: "VPC shared-services: storage + shared-service subnets in one ip-vrf, reached by every tenant via route leaking"
         nodeSelectors: [ "fabric=frontend,role=leaf" ]
         routeLeaking: { exportPolicy: leak-shared-export, importPolicy: leak-shared-import }
   bridgeDomains:
-    - { name: storage-bd, spec: { type: EVPNVXLAN, description: "shared storage 10.10.10.0/24" } }
-    - { name: shared-service-bd, spec: { type: EVPNVXLAN, description: "shared service 10.20.20.0/24" } }
+    - { name: storage-bd, spec: { type: EVPNVXLAN, description: "shared storage 192.168.10.0/24" } }
+    - { name: shared-service-bd, spec: { type: EVPNVXLAN, description: "shared service 192.168.20.0/24" } }
   irbInterfaces:
     - name: storage-irb
       spec:
         router: shared-services-vrf
         bridgeDomain: storage-bd
-        ipAddresses: [ { ipv4Address: { ipPrefix: 10.10.10.1/24, primary: true, anycast: true } } ]
+        ipAddresses: [ { ipv4Address: { ipPrefix: 192.168.10.1/24, primary: true, anycast: true } } ]
         ipv4: { learnUnsolicitedARP: Enabled }
         evpnRouteAdvertisementType: { arpDynamic: true, ndDynamic: true }
         hostRoutePopulate: { dynamic: { populate: true, datapathProgramming: true } }
@@ -77,7 +48,7 @@ spec:
       spec:
         router: shared-services-vrf
         bridgeDomain: shared-service-bd
-        ipAddresses: [ { ipv4Address: { ipPrefix: 10.20.20.1/24, primary: true, anycast: true } } ]
+        ipAddresses: [ { ipv4Address: { ipPrefix: 192.168.20.1/24, primary: true, anycast: true } } ]
         ipv4: { learnUnsolicitedARP: Enabled }
         evpnRouteAdvertisementType: { arpDynamic: true, ndDynamic: true }
         hostRoutePopulate: { dynamic: { populate: true, datapathProgramming: true } }

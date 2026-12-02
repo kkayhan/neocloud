@@ -16,9 +16,9 @@
 #   neocloud-ssh --role spine|leaf -c 'CMD'
 # Examples:
 #   neocloud-ssh -c 'show network-instance default protocols bgp neighbor' ns-spine-1
-#   neocloud-ssh --role leaf -c 'show network-instance tenant1-vrf route-table'
+#   neocloud-ssh --role leaf -c 'show network-instance tenant1-vrf route-table'   (once tenant1 exists)
 #   neocloud-ssh --fabric backend -c 'show network-instance default protocols bgp neighbor'
-#   neocloud-ssh -c 'ping -c2 100.100.100.121' gpu-server-1/gpu1
+#   neocloud-ssh -c 'ping -c2 192.168.10.11' gpu-server-1/gpu1     (GPU 11 → storage-1, once GPU 11 is booked)
 # Host network config lives in the sim pod and is lost on a pod restart: re-run `bash hosts.sh <host>`.
 set -euo pipefail
 HERE=$(dirname "$(readlink -f "$0")")
@@ -105,11 +105,11 @@ gpus_mode(){  # tenant per GPU = label of its rail Interface; addresses = what h
   local K=$KUBECTL
   eval "$(sed -n '/^gpu_state(){/,/^}/p' "$HERE/hosts.sh")"
   printf '\n== %s GPUs (tenant = label `backend` of Interface rail-leaf-<G>-ethernet-1-<S>) ==\n' "$NS"
-  printf '  %-18s %-10s %-24s %s\n' GPU TENANT BACKEND FRONTEND
+  printf '  %-4s %-18s %-10s %-24s %s\n' GPU SIM/NETNS TENANT BACKEND FRONTEND
   gpu_state | awk '{s = $1; sub(/gpu-server-/, "", s)
-    fe = ($3 == "-") ? "-" : sprintf("%s.%d", ($3 == "1" ? "100.100.100" : "200.200.200"), 100 + 10 * s + $2)
+    fe = ($3 == "-") ? "-" : sprintf("%s.%s.%s.%d", $3, $3, $3, 10 * s + $2)   # tenant N = N.N.N.<GPU number>
     be = ($3 == "-") ? "- (parked)" : ($4 == "-" ? "(not rendered yet)" : $4 "::2")
-    printf "  %-18s %-10s %-24s %s\n", $1 "/gpu" $2, ($3 == "-" ? "free" : "tenant" $3), be, fe}'
+    printf "  %-4s %-18s %-10s %-24s %s\n", 10 * s + $2, $1 "/gpu" $2, ($3 == "-" ? "free" : "tenant" $3), be, fe}'
   echo
 }
 

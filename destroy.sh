@@ -17,7 +17,7 @@ K="$KUBECTL"
 
 # digital twin (twin/twin.sh): a Branch of a lab being destroyed is useless and holds ≈27 cpu requests
 if [ -f "$HERE/twin/twin.sh" ] && $K -n eda-system get branches.core.eda.nokia.com twin >/dev/null 2>&1; then log "remove Branch twin first"; bash "$HERE/twin/twin.sh" down; fi
-log "tenant onboarding demo leftovers (Terraform state, tenant2 login = cluster-wide EDA user/group/role): tenant-onboarding/demo-reset.sh"
+log "GPU tenancy leftovers (local Terraform state, old tenant2 login = cluster-wide EDA user/group/role): tenant-onboarding/demo-reset.sh"
 bash "$HERE/tenant-onboarding/demo-reset.sh" --lab-destroy 2>&1 | sed 's/^/  /' || true
 log "EDA user terraform (cluster-wide, created by deploy phase users)"
 python3 "$HERE/tenant-onboarding/terraform-user.py" delete 2>&1 | sed 's/^/  /' || true

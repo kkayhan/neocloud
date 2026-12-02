@@ -1,4 +1,4 @@
-# EDA API token for the calls Nokia's providers do not cover (plan-time dry run, merge request, admin links).
+# EDA API token for the REST calls (LLDP + port queries, the transactions).
 # Same flow as the providers use internally: Keycloak master admin reads the secret of client "eda", then a password
 # grant as var.eda_username. Read on every plan; a token lives long enough for one plan + apply.
 locals {
@@ -6,10 +6,10 @@ locals {
 }
 
 data "http" "kc_master" {
-  url          = "${local.kc}/realms/master/protocol/openid-connect/token"
-  method       = "POST"
-  insecure     = true
-  request_body = "grant_type=password&client_id=admin-cli&username=${urlencode(var.keycloak_admin_username)}&password=${urlencode(var.keycloak_admin_password)}"
+  url             = "${local.kc}/realms/master/protocol/openid-connect/token"
+  method          = "POST"
+  insecure        = true
+  request_body    = "grant_type=password&client_id=admin-cli&username=${urlencode(var.keycloak_admin_username)}&password=${urlencode(var.keycloak_admin_password)}"
   request_headers = { Content-Type = "application/x-www-form-urlencoded" }
   lifecycle {
     postcondition {
@@ -33,8 +33,8 @@ data "http" "eda_client_secret" {
 
 # GOTCHA (measured 2026-11-12, EDA 26.8.2 Keycloak): concurrent password grants for the SAME user fail — 8 parallel
 # logins as admin ⇒ 7 × HTTP 400 "invalid_grant: Invalid user credentials", 8 sequential ⇒ 0. Terraform starts the
-# providers in parallel and every Nokia provider logs in by itself (they retry: rest_retries 3 / 5 s); ours does not
-# ⇒ (1) log in only after two Nokia providers are done, (2) up to 3 attempts in sequence (attempt N+1 only if N failed).
+# providers in parallel and core-v1 logs in by itself (it retries: rest_retries 3 / 5 s); ours does not ⇒ up to 3
+# attempts in sequence (attempt N+1 only if N failed).
 locals {
   login_body = "grant_type=password&client_id=eda&scope=openid&client_secret=${urlencode(jsondecode(data.http.eda_client_secret.response_body).value)}&username=${urlencode(var.eda_username)}&password=${urlencode(var.eda_password)}"
 }
@@ -45,7 +45,6 @@ data "http" "eda_login" {
   insecure        = true
   request_body    = local.login_body
   request_headers = { Content-Type = "application/x-www-form-urlencoded" }
-  depends_on      = [data.interfaces-v1_interface_list.all, data.aifabrics-v1_backend.gpu]
 }
 
 data "http" "eda_login_retry" {

@@ -18,7 +18,7 @@ leaves / border routers / internet, last 28-switch drawing in git 5f023db):
 Hosts are Linux sims without metrics => every host cable binds to the SWITCH port:
 switch->host = switch :out, host->switch = switch :in, host-side dot = switch oper-state.
 Host VPC colours are static (= the `frontend` labels of gen-topology.py FE_HOSTS): green shared-services;
-blue tenant1 / orange tenant2 / one colour each for the backend-only tenant3..tenant10 = GPU tiles.
+one colour per tenant (tenant1 blue, tenant2 orange, tenant3..10 purple/teal/pink/amber/indigo/lime/cyan/rose) = GPU tiles.
 GPU servers (owner 2026-11-02: "GPU Server N" + "multitenancy at GPU/NIC level similar to aifabric ... use labels"):
 neutral card "GPU Server N" + 4 LIVE GPU tiles (GPU G = NIC ethG = rail G): tile fill + tenant pill = the `backend` label of
 the GPU's rail Interface (Export neocloud-tenant, resource mode; tenant1..tenant10 | free), legend = live GPU count per tenant.
@@ -47,7 +47,7 @@ W, H = 1680, 1130
 INK, MUTED = "#0f172a", "#64748b"
 C_SPINE, C_LEAF = "#2c3e50", "#e67e22"
 TEN = {"1": ("#dbeafe", "#2563eb"), "2": ("#ffedd5", "#ea580c"), "s": ("#dcfce7", "#16a34a"), None: ("#f1f5f9", "#94a3b8")}
-# tenant3..tenant10 = backend-only tenants (Backend groups pre-configured, owner 2026-12-01): one colour each (card, text);
+# tenant3..tenant10 (Backend groups pre-configured, tenants created by the tools since 2026-12-01): one colour each (card, text);
 # same palette as dashboards/neocloud_ops.py. Green stays shared-services.
 TEN.update({"3": ("#ede9fe", "#7c3aed"), "4": ("#ccfbf1", "#0f766e"), "5": ("#fce7f3", "#db2777"),
             "6": ("#fef3c7", "#b45309"), "7": ("#e0e7ff", "#4338ca"), "8": ("#ecfccb", "#4d7c0f"),
@@ -77,9 +77,9 @@ for k, n in enumerate(EW_SPINES, 1):
 # frontend hosts (not GPU): host -> (x, y, leaf pair, leaf port, tenant, caption)
 Y_HOST = 560
 HOSTS = {
-    "storage-1":      (265, Y_HOST, ("leaf-1", "leaf-2"), 1, "s", "storage · 10.10.10.11"),
-    "storage-2":      (390, Y_HOST, ("leaf-1", "leaf-2"), 2, "s", "storage · 10.10.10.12"),
-    "shared-service": (515, Y_HOST, ("leaf-1", "leaf-2"), 3, "s", "10.20.20.10"),
+    "storage-1":      (265, Y_HOST, ("leaf-1", "leaf-2"), 1, "s", "storage · 192.168.10.11"),
+    "storage-2":      (390, Y_HOST, ("leaf-1", "leaf-2"), 2, "s", "storage · 192.168.10.12"),
+    "shared-service": (515, Y_HOST, ("leaf-1", "leaf-2"), 3, "s", "192.168.20.10"),
 }
 # GPU servers = cards between the frontend (leaf-3/4 above) and the backend (rail leaves below); tenant per GPU = live
 GPU = {f"gpu-server-{s}": 890 + 200 * (s - 1) for s in range(1, 5)}
@@ -306,7 +306,7 @@ def area(x0, y0, x1, y1, title):
                   .replace("<text ", '<text stroke="#f8fafc" stroke-width="5" paint-order="stroke" ', 1))
 
 
-area(40, 75, W - 40, 662, "frontend · Fabric frontend · 2 spines + 4 leaves · VPCs tenant1 / tenant2 / shared-services")
+area(40, 75, W - 40, 662, "frontend · Fabric frontend · 2 spines + 4 leaves · VPC shared-services + tenant VPCs on demand (tenant N = N.N.N.0/24)")
 area(760, 682, W - 40, 1070, "GPU backend · Backend gpu-backend · 2 spines + 4 rails · tenant per GPU = label of its NIC")
 
 for n, (x, y, col, cap, _s) in SW.items():

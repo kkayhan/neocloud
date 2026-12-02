@@ -22,8 +22,8 @@ Spine / connector side = LOCAL endpoint of every ISL (aifabrics stripe connector
 Hosts (network-multitool, Q14 A): dual-homed = one link with two `local` endpoints => ESI-LAG lag-<link>-local.
   Interface labels (owner 2026-11-16 label tidy-up: `frontend=`/`backend=` = which tenant/VPC a host port serves):
   frontend LAGs `host=<h>, frontend=<storage|shared-service|tenant-trunk>, upgrade-isolate=true`;
-  rail NICs `role=gpu, host=<server>, rail=<r>, backend=tenant1|tenant2` (no backend = free GPU: parked port,
-  Backend free pool).
+  rail NICs `role=gpu, host=<server>, rail=<r>` (+ `backend=tenantN` once booked by a tool; none = free GPU: parked
+  port, Backend free pool).
 GPU servers: object name gpu-server-N ("GPU Server N" = display name). 4 GPUs per server since 2026-12-01 (owner Q1,
   was 8), GPU G = NIC ethG = rail G; tenant PER GPU = the `backend` label of its rail Interface (rail-leaf-G-ethernet-1-S).
   Inside the server sim each GPU = its own network namespace gpuG (the GPU's VM: rail NIC + a frontend leg on its
@@ -56,10 +56,10 @@ FE_HOSTS = {
     # GPU servers: eth1..4 = rail NICs, eth5+eth6 = frontend bond = trunk of every tenant VLAN
     **{f"gpu-server-{s}": (FE_LEAVES[2:], s, "tenant-trunk", GPU_FE_NIC) for s in range(1, SERVERS + 1)},
 }
-# baseline booking per GPU (GPU 1..4 = rail 1..4; 1 | 2 = tenant1 | tenant2, - = free). tenant2 is NOT in the baseline
-# (owner 2026-11-12: the demo onboards it live, GUI or Terraform, tenant-onboarding/) ⇒ tenant1 8, free 8
-# (owner 2026-12-01 Q1; was 2026-11-12 → 12-01 with 8 GPUs per server: "11111111", "1111----" = tenant1 12, free 20)
-BASELINE = {1: "1111", 2: "1111", 3: "----", 4: "----"}
+# baseline booking per GPU (GPU 1..4 = rail 1..4; digit = tenant, - = free). ALL FREE since 2026-12-01 (owner: "baseline
+# for this usecase should be all GPU's being free"; tenants 1-10 are booked by the tools, tenant-onboarding/terraform +
+# tenant-onboarding/python). Was tenant1 = servers 1 + 2 (2026-12-01 morning), before that 12 of 32 GPUs.
+BASELINE = {1: "----", 2: "----", 3: "----", 4: "----"}
 # backend rail NICs: server -> [(rail, leaf port, host NIC, tenant or None)]
 RAIL_HOSTS = {f"gpu-server-{s}": [(r, s, r, None if t == "-" else t) for r, t in enumerate(BASELINE[s], 1)]
               for s in range(1, SERVERS + 1)}

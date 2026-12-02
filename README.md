@@ -14,7 +14,7 @@ inside EDA's own network simulator, so you need an EDA, not hardware, and no lic
 
 *The live Grafana map that the deploy builds, with the demo traffic running: every cable is coloured by its current
 rate in each direction (grey idle, green traffic, yellow, orange and red for higher rates), and every GPU tile shows
-the tenant that has booked it (T1 = tenant1, free = in the pool).*
+the tenant that has booked it (T1 = tenant1 … T10 = tenant10, free = in the pool).*
 
 | Part | Switches | Built by one EDA object |
 |---|---|---|
@@ -26,37 +26,39 @@ All 12 switches are 7220 IXR-H5-64O-512 running SR Linux 26.7.1. The hosts are s
 | Host | What it is | Address |
 |---|---|---|
 | GPU Server 1-4 | 4 GPUs each. Every GPU is its own little VM with a dedicated NIC to its rail leaf (backend) and a leg in its tenant's network (frontend, over the server's bond to leaf-3 and leaf-4). | per GPU, from its tenant |
-| storage-1, storage-2 | shared storage, every tenant may use it (on leaf-1 and leaf-2) | 10.10.10.11 / .12 |
-| shared-service | a shared server, for example DNS or a package repository (on leaf-1 and leaf-2) | 10.20.20.10 |
+| storage-1, storage-2 | shared storage, every tenant may use it (on leaf-1 and leaf-2) | 192.168.10.11 / .12 |
+| shared-service | a shared server, for example DNS or a package repository (on leaf-1 and leaf-2) | 192.168.20.10 |
 
 Every server is dual-homed to a leaf pair (EVPN multihoming, all-active), except the GPU NICs: one GPU, one rail.
 
-**Tenants.** After a deploy the cloud has one tenant, **tenant1** (subnet 100.100.100.0/24), holding 8 of the 16 GPUs:
-all of GPU Server 1 and GPU Server 2. The other 8 GPUs are free. The demo onboards **tenant2** (200.200.200.0/24) live.
+**Tenants.** After a deploy there is no tenant: all 16 GPUs are free. Tenants 1 to 10 are created on demand, from a
+file, by Terraform or by a Python script. GPUs are numbered by server and slot: GPU 23 is GPU 3 of GPU Server 2.
+Tenant *N* gets VLAN 100+*N* and the subnet *N.N.N*.0/24, and each of its GPUs the address *N.N.N*.<GPU number>, so
+GPU 23 of tenant 3 is 3.3.3.23.
 
 Who reaches whom:
 
-| From → to | tenant1 | tenant2 | storage + shared services |
+| From → to | its own GPUs | another tenant | storage + shared services |
 |---|---|---|---|
-| tenant1 | yes | no | yes |
-| tenant2 (once onboarded) | no | yes | yes |
-| storage + shared services | yes | yes | yes |
+| a tenant | yes | no | yes (no, for a tenant set up as an island) |
+| storage + shared services | yes (unless island) | | yes |
 
 ## What it demonstrates
 
 1. **A whole datacenter from a handful of intents.** One Fabric object builds the frontend underlay and overlay, one
    AI Fabrics Backend builds the complete GPU backend (addresses, BGP, EVPN, one VRF per tenant, lossless RoCE QoS),
-   and two Virtual Networks (tenant1, shared services; tenant2 adds a third) carry every service. EDA turns them into
+   and one Virtual Network per tenant, plus one for the shared services, carries every service. EDA turns them into
    the configuration of 12 switches.
-2. **Onboarding a new tenant on a running fabric (the main story).** tenant2 gets its network, its GPUs, access to the
-   shared services and its own read-only EDA login, three ways: by hand in the EDA GUI, undone again with one revert,
-   then with Terraform (dry run at plan time, one transaction at apply, revert on destroy, or a merge request that a
-   human approves). The switches end up identical either way. See [`tenant-onboarding/README.md`](tenant-onboarding/README.md).
+2. **Provisioning GPUs to tenants from a file (the main story).** You write which GPU numbers belong to which tenant;
+   a tool makes EDA match the file: it creates the tenant's network, books its GPUs, and moves, releases or deletes
+   what you change or remove. Two tools show it: Terraform (`tenants.auto.tfvars`, tenants 1-5) and a Python script
+   that talks only to EDA's REST API (`tenants.yaml`, tenants 6-10, one all-or-nothing transaction after an EDA dry
+   run). Both find each GPU's switch port by LLDP and refuse the change if the cabling and EDA's labels disagree. A
+   tenant can also be built by hand in the EDA GUI. See [`tenant-onboarding/README.md`](tenant-onboarding/README.md).
 3. **GPUs booked one by one.** A tenant books single GPUs, not whole servers. The tenant of a GPU is one label on its
    switch port (`backend=tenant1` up to `backend=tenant10`); without the label the GPU is free and its port is parked.
-   The GPU backend has the tenants `tenant1` to `tenant10` built in, so booking, moving or releasing a GPU is one label
-   change: one EDA transaction, and the GPU has its addresses within seconds. tenant1 and tenant2 also get a frontend
-   network; tenant3 to tenant10 live in the GPU backend only.
+   The GPU backend has the tenants `tenant1` to `tenant10` built in, so a booking is that one label: EDA builds the
+   tenant's backend network on that rail leaf in the same transaction, and the GPU has its addresses within seconds.
 4. **Tenant isolation, with shared services.** Each tenant is its own VRF; tenants never see each other's routes,
    not even two GPUs of different tenants in the same server. Storage and shared services are reachable from every
    tenant through route leaking, which is not transitive, so tenants still cannot reach each other through them.
@@ -158,40 +160,42 @@ Every tool uses the connection saved by `./deploy.sh`; run them from the reposit
 
 | Command | What it does |
 |---|---|
-| `./verify.sh` | The full check, any time: fabric, backend and virtual networks up, every link and BGP session, a ping matrix of the frontend and of the GPU backend against the expected isolation, the leaked routes in the route tables, an alert test and EDA's own check workflows. Its expectations follow the live GPU bookings and tenant2's state, so it passes in every state of the demo. |
+| `./verify.sh` | The full check, any time: fabric, backend and virtual networks up, every link and BGP session, a ping matrix of the frontend and of the GPU backend against the expected isolation, the leaked routes in the route tables, an alert test and EDA's own check workflows. Its expectations follow the live tenants and GPU bookings, so it passes in every state of the demo. |
 | `./neocloud-ssh -l` | Every node with its role. `./neocloud-ssh leaf-3` opens the SR Linux CLI (admin / NokiaSrl1!), `./neocloud-ssh storage-1` a host shell, `./neocloud-ssh gpu-server-3/gpu1` the shell of GPU 1 of GPU Server 3. `-c 'CMD' NODE` runs one command; `--all-switch`, `--fabric frontend`, `--role spine` run it on a group; `--gpus` lists all 16 GPUs with tenant and addresses. |
-| `python3 traffic/neocloud-traffic.py start` | Background traffic for the dashboards: GPU to GPU across rails per tenant, storage traffic per tenant, and shared-service to storage. `status`, `stop`. Run `start` again after onboarding tenant2. It exceeds the port alarm limits on purpose, so traffic alarms appear while it runs. |
-| `bash hosts.sh --follow` | Keeps the GPU VMs in line with their port labels: whenever a GPU is booked, moved or released (GUI, kubectl or Terraform), it sets up that GPU's addresses. Leave it running in a terminal during the demo. |
+| `python3 traffic/neocloud-traffic.py start` | Background traffic for the dashboards: GPU to GPU across rails per tenant, storage traffic per tenant, and shared-service to storage. `status`, `stop`. Run `start` again after booking GPUs. It exceeds the port alarm limits on purpose, so traffic alarms appear while it runs. |
+| `bash hosts.sh --follow` | Keeps the GPU VMs in line with their port labels: whenever a GPU is booked, moved or released (Terraform, the Python script, the GUI or kubectl), it sets up that GPU's addresses. Leave it running in a terminal during the demo. |
 | `.state/kubectl -n neocloud logs -f deploy/alert-sink` | The alert receiver: one line per notification EDA sends, with a link into the EDA GUI. |
 | `./miswire.sh on` / `off` | The cabling mistake: storage-2 announces itself as storage-1. An LLDP alarm follows within about half a minute, and clears about half a minute after `off`. |
 | `bash upgrade/run.sh 26.7.2` / `26.7.1` | Upgrades or downgrades all 12 switches (about 15 minutes each way) and prints the traffic report. `python3 upgrade/traffic.py watch` shows the flows live. |
-| `bash tenant-onboarding/demo-reset.sh` | Back to the starting point after the tenant onboarding, however tenant2 was made. |
+| `cd tenant-onboarding/terraform && bash setup.sh` | Once after every deploy; then edit `tenants.auto.tfvars` (tenants 1-5) and run `terraform plan` / `terraform apply`. |
+| `python3 tenant-onboarding/python/tenants.py show` | Every GPU with its switch port (from LLDP), tenant and addresses. Edit `tenant-onboarding/python/tenants.yaml` (tenants 6-10), then `tenants.py plan` / `tenants.py apply`. |
+| `bash tenant-onboarding/demo-reset.sh` | Back to the starting point: no tenant, every GPU free, however the tenants were made. |
 
 ### Suggested walk-through
 
 1. **The intents.** In the EDA GUI, NeoCloud panel → Fabrics: `frontend`; AI Backends: `gpu-backend` (it derives its
    own two fabrics, one for the rail leaves and one for the east-west spines). Open one and show the YAML: that is the
    whole input for its switches. Topologies → Physical, grouping **NeoCloud tiers**, shows the lab in tiers.
-2. **The operations dashboard.** NeoCloud → NeoCloud Operations: 8 GPUs booked, 8 free, every switch in sync, the
-   isolation table proving that each tenant VRF holds only its own subnet plus the shared services. Start
-   `python3 traffic/neocloud-traffic.py start` and the traffic tiles and the Grafana map light up. Then NeoCloud →
-   NeoCloud Lookup: filter icon → IP `100.100.100.111` (GPU 1 of GPU Server 1) shows the leaf the GPU sits behind and
+2. **Book GPUs with Terraform.** Start `bash hosts.sh --follow` in a second terminal. In
+   `tenant-onboarding/terraform/tenants.auto.tfvars` give tenant 1 four GPUs and tenant 3 three
+   (`1 = { gpus = [11, 12, 21, 22] }`, `3 = { gpus = [31, 32, 33] }`), then `terraform plan` and `terraform apply`.
+   Show the transactions EDA got (user terraform), then `./neocloud-ssh -c 'ping -c2 192.168.10.11' gpu-server-1/gpu1`
+   (GPU 11 reaches storage) and `./neocloud-ssh -c 'ping -c2 3.3.3.31' gpu-server-1/gpu1` (it cannot reach tenant 3).
+   Change the file (move GPU 22 to tenant 3, add GPU 13 to tenant 1) and apply again: only those GPUs change.
+3. **Book GPUs with Python.** `python3 tenant-onboarding/python/tenants.py show`, then in
+   `tenant-onboarding/python/tenants.yaml` give tenant 6 GPUs 41 and 42, and make tenant 7 an island with GPU 43
+   (`7: { gpus: [43], shared_services: false }`). `tenants.py plan` shows the change and EDA's dry run; `tenants.py apply`
+   commits it as one transaction (user orchestrator). Run it again: nothing to change.
+4. **The operations dashboard.** NeoCloud → NeoCloud Operations: GPUs per tenant and free, every switch in sync, the
+   isolation table proving that each tenant VRF holds only its own subnet plus the shared services (an island: only
+   its own). Start `python3 traffic/neocloud-traffic.py start` and the traffic tiles and the Grafana map light up. Then
+   NeoCloud → NeoCloud Lookup: filter icon → IP `1.1.1.11` (GPU 11 of tenant 1) shows the leaf the GPU sits behind and
    every VRF that holds its route; copy its MAC from the result into the MAC box to see the port it was learned on.
-3. **Onboard tenant2 by hand.** Follow the click list in [`tenant-onboarding/README.md`](tenant-onboarding/README.md):
-   four new objects, one small edit, four GPU labels. Commit, run `bash hosts.sh gpu-server-3`, and show the
-   result: on the dashboard tenant2 appears with 4 GPUs; `./neocloud-ssh -c 'ping -c2 10.10.10.11' gpu-server-3/gpu1`
-   reaches storage; the same GPU cannot reach tenant1 (`ping -c2 100.100.100.111`).
-4. **Revert it.** Transactions → the onboarding transaction → Revert. tenant2 is gone from every switch.
-5. **Onboard tenant2 with Terraform.** `cd tenant-onboarding/terraform && bash setup.sh`, then `terraform plan -var gpus=4`
-   (EDA dry-runs it and shows the switch configuration), `terraform apply -var gpus=4`, grow it with
-   `-var gpus=6` (only the two new GPUs change), try `-var delivery=merge-request` for four-eyes approval, and finish
-   with `terraform destroy`.
-6. **Book a GPU by hand.** With `bash hosts.sh --follow` running, give free GPU 3 of GPU Server 4 to tenant1:
-   in the GUI, Interfaces → `rail-leaf-3-ethernet-1-4` → add label `backend=tenant1` (or
-   `.state/kubectl -n neocloud label interfaces.interfaces.eda.nokia.com rail-leaf-3-ethernet-1-4 backend=tenant1`).
-   One transaction later the GPU has its addresses and its tile on the Grafana map turns blue. Remove the label to
-   release it. For a brand-new tenant, label two free GPUs `backend=tenant3`: EDA builds tenant3's backend network on
-   their rail leaves, the two GPUs reach each other, and no other tenant reaches them.
+5. **A tenant by hand.** Follow the click list in [`tenant-onboarding/README.md`](tenant-onboarding/README.md) for
+   tenant2 (first empty `tenants.auto.tfvars` or run `bash tenant-onboarding/demo-reset.sh`, since tenant2 is in
+   Terraform's range): four new objects and four GPU labels. Then Transactions → Revert takes it away again.
+6. **Safety.** Ask Terraform for GPU 41 (tenant 6 owns it) or the script for tenant 2: both refuse before anything
+   reaches EDA. `bash tenant-onboarding/demo-reset.sh` ends the act: no tenant, every GPU free.
 7. **Alarms.** Watch the alert receiver, then shut a port: `./neocloud-ssh -c 'ip link set eth1 down' storage-1`, and
    `up` again 30 seconds later. Then `./miswire.sh on` for the cabling alarm.
 8. **The fabric upgrade.** In the GUI: Workflows → Deploy Image Pipeline → Create, Node Profile `srlinux-ghcr-26.7.2`,

@@ -112,7 +112,7 @@
               "name": "",
               "type": "dashletDataView",
               "title": "IPv4 route tables",
-              "subtitle": "Every switch and VRF that holds the IP or prefix. Origin VRF ≠ VRF = leaked copy (route leaking), route type arp-nd = the host's own switch. Also: 10.10.10.* or 100.100.100.0/24",
+              "subtitle": "Every switch and VRF that holds the IP or prefix. Origin VRF ≠ VRF = leaked copy (route leaking), route type arp-nd = the host's own switch. Also: 192.168.10.* or 3.3.3.0/24",
               "width": 1200,
               "height": 400,
               "parentFlexType": "row",

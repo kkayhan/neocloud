@@ -1,11 +1,13 @@
-# neocloud — the tenant's OWN objects (one subnet VPC + its route-leaking policies), camelCase = EDA / GUI form.
-# ONE source for both onboarding paths (owner 2026-11-12): Terraform renders it with templatefile(), render-gui.py renders
-# the same text into gui/tenant2*.yaml. Template syntax used: dollar-brace variables + if/else/endif directives only
-# (render-gui.py implements exactly that subset).
-# The edits to SHARED objects (Backend group, shared-services import, GPU labels) are not in here: Terraform sends them
-# as JSON patches, the GUI files show the full edited objects (render-gui.py).
-#   vars: tenant (tenant2) · subnet (200.200.200.0/24) · prefix_len (24) · gateway (200.200.200.1/24) · vlan (102)
-# NO internet variant since 2026-12-01 (owner removed border leaves, border routers and the internet).
+# neocloud — ONE tenant's OWN objects (its VPC + its route-leaking policies), camelCase = EDA / GUI form.
+# ONE source for every path (owner 2026-11-12, extended 2026-12-01): Terraform renders it with templatefile()
+# (tenant-onboarding/terraform, tenants 1-5), lib/tenants.py renders the same text for the python REST tool
+# (tenant-onboarding/python, tenants 6-10) and for the GUI act files (render-gui.py). Template syntax used: dollar-brace
+# variables + whole-line if/endif directives only (lib/tenants.py render() implements exactly that subset).
+# Shared objects are NEVER edited per tenant (owner 2026-12-01 Q4 A): the Backend groups tenant1..10 and the
+# shared-services side (PrefixSet tenant-subnets in leak-shared-import) are pre-configured in the baseline.
+#   vars: tenant (tenantN) · subnet (N.N.N.0/24) · prefix_len (24) · gateway (N.N.N.1/24) · vlan (100+N)
+#         leak (true = reaches shared-services by route leaking; false = island: VN only, no leak objects)
+%{ if leak ~}
 apiVersion: routingpolicies.eda.nokia.com/v1
 kind: PrefixSet
 metadata: { name: ${tenant}-subnet, namespace: neocloud }
@@ -26,6 +28,7 @@ spec:
   statements:
     - { name: shared-services, match: { prefixSet: shared-services-subnet }, action: { policyResult: Accept } }
 ---
+%{ endif ~}
 apiVersion: services.eda.nokia.com/v2
 kind: VirtualNetwork
 metadata: { name: ${tenant}, namespace: neocloud }
@@ -36,7 +39,9 @@ spec:
         type: EVPNVXLAN
         description: "VPC ${tenant}"
         nodeSelectors: [ "fabric=frontend,role=leaf" ]
+%{ if leak ~}
         routeLeaking: { exportPolicy: leak-${tenant}-export, importPolicy: leak-${tenant}-import }
+%{ endif ~}
   bridgeDomains:
     - { name: ${tenant}-bd, spec: { type: EVPNVXLAN, description: "${tenant} ${subnet}" } }
   irbInterfaces:

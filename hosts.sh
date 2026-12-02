@@ -10,17 +10,18 @@
 #   gateway .1, so every reachability test (also the ones that must FAIL) goes through the fabric. The default route
 #   stays on eth0 (sim pod network = out-of-band).
 #   ONE subnet per tenant, no overlap (owner 2026-11-12):
-#     tenant1 100.100.100.0/24 VLAN 101: GPU VMs only
-#     tenant2 200.200.200.0/24 VLAN 102: GPU VMs only
+#     tenantN (N = 1..10) N.N.N.0/24 VLAN 100+N: GPU VMs only, GPU number SG = .SG (owner 2026-12-01: tenant N =
+#       N.N.N.0/24, VLAN = 100 + tenant ID; created on demand by tenant-onboarding/terraform (1-5) + python (6-10))
 #     shared-services = ONE ip-vrf, two subnets (owner 2026-11-12: storage = generic shared resource), all on leaf-1/2:
-#       storage 10.10.10.0/24 VLAN 110: storage-1 .11, storage-2 .12
-#       shared-service 10.20.20.0/24 VLAN 111: shared-service .10
+#       storage 192.168.10.0/24 VLAN 110: storage-1 .11, storage-2 .12
+#       shared-service 192.168.20.0/24 VLAN 111: shared-service .10
+#       (was 10.10.10.0/24 + 10.20.20.0/24 until 2026-12-01: tenant 10 = 10.10.10.0/24, owner R3-Q1 A)
 #   NO internet since 2026-12-01 (owner): the FRR internet router, fw-1 (VRF internet) and shared-service-2 (DC2) are gone.
 #   NIC numbers (topology/gen-topology.py): gpu-server-N eth5+eth6 (eth1..4 = rail NICs), everyone else eth1+eth2.
 # GPU servers = PER-GPU TENANCY (owner 2026-11-02, like aifabric: tenant = `backend` label (tenant1..tenant10) of the
 #   GPU's rail Interface rail-leaf-<G>-ethernet-1-<S>, read live; no label = free GPU). 4 GPUs per server since
 #   2026-12-01 (owner Q1; was 8). Inside sim gpu-server-S:
-#   root netns = the server/hypervisor: bond0 (eth5+eth6) + bond0.101 + bond0.102 = trunk of every tenant VLAN
+#   root netns = the server/hypervisor: bond0 (eth5+eth6) + bond0.101 … bond0.110 = trunk of every tenant VLAN
 #     (LAG label frontend=tenant-trunk), no address.
 #   netns gpuG (G = 1..4) = GPU G's VM: railG = macvlan PASSTHRU on NIC ethG (ethG itself stays in the root netns:
 #     GOTCHA measured 2026-11-02, moving ethG into a netns breaks the CX sim: cxmgr manages ethG by name in the pod
@@ -30,7 +31,8 @@
 #     macvlan (bridge) on bond0.<tenant VLAN>, <tenant /24>.(100+10*S+G)/24, default route via the anycast gateway
 #     (SR-IOV VF of the frontend NIC) + own lldpd announcing the physical identity (system name gpu-server-S, port ethG).
 #   free GPU: ethG.1 without address, no frontend leg. /64s read live from EDA (booked ports only, like aifabric).
-#   tenant3..tenant10 (pre-configured Backend groups, owner 2026-12-01): rail /64 only, no frontend leg (no VPC/VLAN).
+#   frontend leg of GPU SG of tenant N = fe-N, N.N.N.SG/24 on bond0.(100+N), default route via N.N.N.1. A tenant without a
+#   VLAN entry below would get its rail /64 only (backend-only), kept as a fallback.
 # Every host: hostname = sim name + lldpd (ifname port-id), so the switches' LLDP table names it.
 set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/connect.sh"; nc_resolve
@@ -41,18 +43,18 @@ rc=0
 want(){ [ "$ONLY" = "  " ] || [[ "$ONLY" == *" $1 "* ]]; }
 
 declare -A FE=(   # host -> "nic1 nic2 vlan cidr gw net" (vlan "-" = bond only; net = own subnet, never routed via gw)
-  [shared-service]="eth1 eth2 111 10.20.20.10/24 10.20.20.1"
-  [storage-1]="eth1 eth2 110 10.10.10.11/24 10.10.10.1"
-  [storage-2]="eth1 eth2 110 10.10.10.12/24 10.10.10.1"
+  [shared-service]="eth1 eth2 111 192.168.20.10/24 192.168.20.1"
+  [storage-1]="eth1 eth2 110 192.168.10.11/24 192.168.10.1"
+  [storage-2]="eth1 eth2 110 192.168.10.12/24 192.168.10.1"
   [gpu-server-1]="eth5 eth6 trunk - -"
   [gpu-server-2]="eth5 eth6 trunk - -"
   [gpu-server-3]="eth5 eth6 trunk - -"
   [gpu-server-4]="eth5 eth6 trunk - -"
 )
 ORDER="shared-service storage-1 storage-2 gpu-server-1 gpu-server-2 gpu-server-3 gpu-server-4"
-declare -A VLAN=([1]=101 [2]=102)        # tenant -> frontend VLAN on the GPU server trunk
-declare -A NET=([1]=100.100.100 [2]=200.200.200)  # tenant -> GPU frontend subnet /24 (gateway .1)
-VPC_ROUTES="10.10.10.0/24 10.20.20.0/24 100.100.100.0/24 200.200.200.0/24"   # every VPC subnet; own subnet skipped (connected)
+declare -A VLAN NET                       # tenant N -> frontend VLAN 100+N on the GPU server trunk, subnet N.N.N.0/24 (gw .1)
+VPC_ROUTES="192.168.10.0/24 192.168.20.0/24"   # every VPC subnet; own subnet skipped (connected)
+for n in $(seq 1 10); do VLAN[$n]=$((100 + n)); NET[$n]=$n.$n.$n; VPC_ROUTES+=" $n.$n.$n.0/24"; done
                                                                # (10.96/12 = the cluster's service range, never route it)
 
 sim_run(){  # sim_run <host> <script>
@@ -124,12 +126,12 @@ $N sh -c 'ip link set lo up; sysctl -qw net.ipv4.ip_forward=0 net.ipv6.conf.all.
 lldpcli -u /run/lldpd-gpu$g.sock show configuration >/dev/null 2>&1 || $N lldpd -u /run/lldpd-gpu$g.sock -I rail$g >/dev/null 2>&1
 "
     if [ "$t" != - ] && [ "$p" != - ]; then
-      vl=${VLAN[$t]:-}; net=${NET[$t]:-}; ip="$net.$((100 + 10 * s + g))"
+      vl=${VLAN[$t]:-}; net=${NET[$t]:-}; ip="$net.$((10 * s + g))"
       out+="$N sh -c 'for a in \$(ip -6 -o addr show dev rail$g.1 scope global | awk \"{print \\\$4}\"); do [ \"\$a\" = \"$p::2/64\" ] || ip -6 addr del \"\$a\" dev rail$g.1; done
   ip -6 addr replace $p::2/64 dev rail$g.1 nodad; ip -6 route replace fd00:100::/32 via $p::1 dev rail$g.1'
 for o in \$($N ls /sys/class/net | grep '^fe-'); do [ \$o = fe-$t ] || $N ip link del \$o 2>/dev/null; done
 "
-      if [ -z "$vl" ]; then   # tenant3..10 (pre-configured in the Backend, owner 2026-12-01): no frontend VPC ⇒ backend only
+      if [ -z "$vl" ]; then   # tenant without a VLAN entry (fallback, none since tenants 1-10 all have one): backend only
         out+="echo \"    GPU $g  tenant$t  rail$g.1 $p::2/64  (backend only: tenant$t has no frontend VPC)\"
 "
       else
@@ -170,8 +172,8 @@ ip link set bond0 up
 echo \"    bond0 slaves: \$(cat /sys/class/net/bond0/bonding/slaves)\""
   if [ "$vlan" = trunk ]; then
     fe+="
-for v in ${VLAN[1]} ${VLAN[2]}; do ip link show bond0.\$v >/dev/null 2>&1 || ip link add link bond0 name bond0.\$v type vlan id \$v; ip link set bond0.\$v up; done
-echo \"    frontend trunk bond0.${VLAN[1]} + bond0.${VLAN[2]} (no address; GPU VMs attach per tenant)\""
+for v in ${VLAN[*]}; do ip link show bond0.\$v >/dev/null 2>&1 || ip link add link bond0 name bond0.\$v type vlan id \$v; ip link set bond0.\$v up; done
+echo \"    frontend trunk bond0.101 … bond0.110 (no address; GPU VMs attach per tenant)\""
   elif [ "$vlan" != - ]; then
     fe+="
 sysctl -qw net.ipv4.conf.all.arp_ignore=1 net.ipv4.conf.all.arp_announce=2
@@ -181,7 +183,7 @@ ip link set bond0.$vlan up
 [ \"\$(ip -4 -o addr show dev bond0.$vlan | awk '{print \$4}')\" = $cidr ] || { ip -4 addr flush dev bond0.$vlan; ip addr add $cidr dev bond0.$vlan; }
 for a in \$(ip -4 -o addr show dev bond0.$vlan | awk '{print \$4}'); do [ \$a = $cidr ] || ip addr del \$a dev bond0.$vlan; done
 for r in $VPC_ROUTES; do [ \$r = $own ] || ip route replace \$r via $gw dev bond0.$vlan; done
-for r in 198.51.100.0/24 192.0.2.0/24 203.0.113.128/26; do ip route del \$r 2>/dev/null; done   # retired routes (internet test prefixes + fw-1 subnet, gone 2026-12-01)
+for r in 198.51.100.0/24 192.0.2.0/24 203.0.113.128/26 100.100.100.0/24 200.200.200.0/24 10.20.20.0/24; do ip route del \$r 2>/dev/null; done   # retired routes (internet test prefixes + fw-1 subnet, gone 2026-12-01; old tenant1/tenant2 + shared-service subnets, renumbered 2026-12-01)
 arping -q -U -c 1 -I bond0.$vlan ${cidr%/*} >/dev/null 2>&1 || true
 echo \"    frontend bond0.$vlan $cidr gw $gw\""
   fi

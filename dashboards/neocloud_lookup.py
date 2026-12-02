@@ -13,7 +13,8 @@ becomes an anchored regex, an empty box leaves the literal text `${IP}` in the r
 tables stay empty until something is typed (instead of dumping every route of every switch).
 
 What a user can type (the value is a regular expression):
-  IP   100.100.100.111 | 100.100.100.0/24 | 10.10.10.* | fd00:100:101:1::2 (GPU backend, IPv6) | 100.64.0.1 (BGP peer)
+  IP   192.168.10.11 (storage-1) | 3.3.3.23 (GPU 23 of tenant 3) | 3.3.3.0/24 | 192.168.10.* | a GPU's backend
+       fd00:100:…::2 (neocloud-ssh --gpus lists them) | 100.64.0.1 (BGP peer)
   MAC  06:57:D3:66:44:8C, any case, or a part of it (06:57:d3)
 
   neocloud_lookup.py build      write neocloud-lookup.json next to this script (deterministic)
@@ -91,7 +92,7 @@ def dashboard():
     )
     rt4 = row("rt4",
         table("IPv4 route tables", "Every switch and VRF that holds the IP or prefix. Origin VRF ≠ VRF = leaked copy "
-              "(route leaking), route type arp-nd = the host's own switch. Also: 10.10.10.* or 100.100.100.0/24",
+              "(route leaking), route type arp-nd = the host's own switch. Also: 192.168.10.* or 3.3.3.0/24",
               routes(RT4, "ipv4-prefix", f"ipv4-prefix ~ {IP_PREFIX}"), w=1200, h=400),
     )
     ip6 = row("ip6",
@@ -158,17 +159,37 @@ def gui_substitute(q, values):
     return q
 
 
-CASES = [  # (filter values, tiles that must return rows; every other filtered tile must return none)
-    ({}, set()),
-    ({"IP": "100.100.100.111"}, {"IPv4: where is it attached", "IPv4 neighbours (ARP)", "IPv4 route tables"}),
-    ({"IP": "100.100.100.0/24"}, {"IPv4 route tables"}),
-    ({"IP": "10.10.10.*"}, {"IPv4: where is it attached", "IPv4 neighbours (ARP)", "IPv4 route tables"}),
-    ({"IP": "fd00:100:101:1::2"}, {"IPv6 neighbours (ND)"}),              # GPU NIC: no /128 host route
-    ({"IP": "fd00:100:101:1::/64"}, {"IPv6 route tables"}),
-    ({"MAC": "fe:a8:b8:c1:ae:93"}, {"MAC: where is it learned", "MAC tables (every mac-vrf)",   # GPU 1 of server 1, frontend leg (2026-12-01 deploy; MACs change per deploy)
-                                     "IPv4 addresses of this MAC (ARP)"}),
-    ({"MAC": "7E:9B:88"}, {"IPv6 addresses of this MAC (ND)"}),          # GPU 1 rail NIC of server 1, part of the MAC (upper case)
-]
+def cases():
+    """(filter values, tiles that must return rows; every other filtered tile must return none), from the LIVE lab:
+    storage-1 (always there) + one booked GPU when there is one (since 2026-12-01 the baseline books none)."""
+    import subprocess
+    k = os.environ.get("KUBECTL") or os.path.join(os.path.dirname(HERE), ".state", "kubectl")
+    def sim(h, cmd):
+        return subprocess.run([k, "-n", "eda-system", "exec", f"deploy/cx-neocloud--{h}-sim", "-c", h, "--", "sh", "-c", cmd],
+                              capture_output=True, text=True).stdout.strip()
+    ipv4 = {"IPv4: where is it attached", "IPv4 neighbours (ARP)", "IPv4 route tables"}
+    out = [({}, set()),
+           ({"IP": "192.168.10.11"}, ipv4),
+           ({"IP": "192.168.10.0/24"}, {"IPv4 route tables"}),
+           ({"IP": "192.168.10.*"}, ipv4)]
+    mac = sim("storage-1", "cat /sys/class/net/bond0.110/address")       # storage-1's frontend MAC (lower case)
+    if mac:
+        out.append(({"MAC": mac}, {"MAC: where is it learned", "MAC tables (every mac-vrf)", "IPv4 addresses of this MAC (ARP)"}))
+    script = (f"K={k}; NS=neocloud; eval \"$(sed -n '/^gpu_state(){{/,/^}}/p' {os.path.dirname(HERE)}/hosts.sh)\"; gpu_state")
+    booked = [l.split() for l in subprocess.run(["bash", "-c", script], capture_output=True, text=True).stdout.splitlines()
+              if len(l.split()) == 4 and l.split()[2] != "-" and l.split()[3] != "-"]
+    if booked:
+        h, g, t, pfx = booked[0]
+        out += [({"IP": f"{pfx}::2"}, {"IPv6 neighbours (ND)"}),        # GPU NIC: no /128 host route
+                ({"IP": f"{pfx}::/64"}, {"IPv6 route tables"})]
+        rmac = sim(h, f"ip netns exec gpu{g} cat /sys/class/net/rail{g}/address")
+        if rmac:                                                     # part of the GPU rail NIC's MAC, upper case
+            out.append(({"MAC": rmac[:8].upper()}, {"IPv6 addresses of this MAC (ND)"}))
+    else:
+        print("(no booked GPU: IPv6 + GPU MAC cases skipped; book a GPU to test them)")
+    return out
+
+
 UNFILTERED = {"BGP sessions", "BGP sessions not established", "All established BGP sessions"}
 
 
@@ -180,7 +201,7 @@ def test():
         st, b = ops.call("POST", "/core/query/v1/parse/eql", json.dumps({"eqlString": q}))
         if st != 200:
             print(f"FAIL parse {d['title']}: HTTP {st} {b[:200]}"); ok = False
-    for values, expect in CASES:
+    for values, expect in cases():
         print(f"--- filter {values or 'empty'}")
         for d in tiles:
             t, title = d["type"].replace("dashlet", ""), d["title"]

@@ -1040,7 +1040,7 @@
               "showFilters": true,
               "componentConfiguration": {
                 "apiConfiguration": {
-                  "api": ".namespace.node.srl.network-instance.route-table.ipv4-unicast.route fields [ .namespace.node.srl.network-instance.name as \"VRF\", ipv4-prefix as \"Subnet\", count(ipv4-prefix) as \"Switches\" ] where (.namespace.name = \"neocloud\" and active = \"true\" and .namespace.node.srl.network-instance.name != \"mgmt\" and (ipv4-prefix = \"100.100.100.0/24\" or ipv4-prefix = \"200.200.200.0/24\" or ipv4-prefix = \"10.10.10.0/24\" or ipv4-prefix = \"10.20.20.0/24\" or ipv4-prefix = \"0.0.0.0/0\")) order by [ VRF ascending ]",
+                  "api": ".namespace.node.srl.network-instance.route-table.ipv4-unicast.route fields [ .namespace.node.srl.network-instance.name as \"VRF\", ipv4-prefix as \"Subnet\", count(ipv4-prefix) as \"Switches\" ] where (.namespace.name = \"neocloud\" and active = \"true\" and .namespace.node.srl.network-instance.name != \"mgmt\" and (ipv4-prefix = \"1.1.1.0/24\" or ipv4-prefix = \"2.2.2.0/24\" or ipv4-prefix = \"3.3.3.0/24\" or ipv4-prefix = \"4.4.4.0/24\" or ipv4-prefix = \"5.5.5.0/24\" or ipv4-prefix = \"6.6.6.0/24\" or ipv4-prefix = \"7.7.7.0/24\" or ipv4-prefix = \"8.8.8.0/24\" or ipv4-prefix = \"9.9.9.0/24\" or ipv4-prefix = \"10.10.10.0/24\" or ipv4-prefix = \"192.168.10.0/24\" or ipv4-prefix = \"192.168.20.0/24\" or ipv4-prefix = \"0.0.0.0/0\")) order by [ VRF ascending ]",
                   "queryType": "eql",
                   "requestType": "get"
                 }

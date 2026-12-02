@@ -5,18 +5,18 @@
   python3 traffic/neocloud-traffic.py status                           flows running per sim
   python3 traffic/neocloud-traffic.py stop                             stop every flow
 
-Flows follow the LIVE GPU bookings (the `backend` label, via hosts.sh gpu_state), so an onboarded tenant2 gets
-traffic on the next `start`:
+Flows follow the LIVE GPU bookings (the `backend` label, via hosts.sh gpu_state) and the live tenant VPCs, so a tenant
+booked by Terraform or the python tool gets traffic on the next `start`:
   backend   per tenant: booked GPUs paired in order (GPU G with GPU G+1 of the same server = different rails ⇒
             rail leaf -> E/W spines -> rail leaf), iperf3 IPv6 over the rail NICs, 2 streams each (ECMP spread),
             at most --pairs pairs per tenant
-  storage   each tenant's lowest booked GPU -> a storage server (frontend leg, route leaking; tenant1/2 only:
-            tenant3..10 = backend-only)
+  storage   each LEAKING tenant's lowest booked GPU -> a storage server (frontend leg N.N.N.<GPU number>, route
+            leaking; odd tenants -> storage-1, even -> storage-2; islands and tenants without a VPC: backend flows only)
   shared    shared-service -> storage-2, routed inside the shared-services VPC (since 2026-12-01: the DCI flow
             shared-service-2 -> shared-service and the internet ping from fw-1 left with DC2 and the internet)
 Ports 5301-5399 mark this job's iperf3 processes; stop kills only those, never other tools (upgrade/traffic.py, verify.sh).
 """
-import argparse, os, subprocess, sys
+import argparse, json, os, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 NEB = os.path.dirname(HERE)
@@ -29,8 +29,7 @@ def _kubectl(root):
 
 K = _kubectl(NEB)
 NS = "neocloud"
-NET = {"1": "100.100.100", "2": "200.200.200"}            # tenant code -> frontend /24 (hosts.sh NET)
-STORAGE = {"1": "10.10.10.11", "2": "10.10.10.12"}         # tenant code -> storage server it writes to
+STORAGE = {1: ("storage-1", "192.168.10.11"), 0: ("storage-2", "192.168.10.12")}   # tenant N % 2 -> storage server
 SIMS = [f"gpu-server-{s}" for s in range(1, 5)] + ["storage-1", "storage-2", "shared-service"]
 
 
@@ -45,6 +44,18 @@ def sh(host, cmd, check=False):
 def bg(host, cmd):
     """start cmd detached inside the sim (all fds closed, or kubectl exec never returns)"""
     sh(host, f"nohup sh -c '{cmd}' </dev/null >/dev/null 2>&1 &")
+
+
+def leaking_tenants():
+    """tenant codes ("3") whose VirtualNetwork exists AND leaks to shared-services (routeLeaking set)"""
+    out = subprocess.run([K, "-n", NS, "get", "virtualnetworks.services.eda.nokia.com", "-o", "json"],
+                         capture_output=True, text=True).stdout
+    leak = set()
+    for v in json.loads(out or '{"items": []}')["items"]:
+        n = v["metadata"]["name"]
+        if n.startswith("tenant") and n[6:].isdigit() and v["spec"]["routers"][0]["spec"].get("routeLeaking"):
+            leak.add(n[6:])
+    return leak
 
 
 def gpus():
@@ -70,8 +81,9 @@ def start(rate, pairs):
     stop(quiet=True)
     booked = gpus()
     if not booked:
-        sys.exit("no booked GPU with an EDA /64 (is the lab up? hosts.sh run?)")
-    port, flows = 5301, []
+        print("no booked GPU with an EDA /64 (baseline: book GPUs with tenant-onboarding/terraform or python first;"
+              " hosts.sh run?) ⇒ shared-services flow only")
+    port, flows, leaks = 5301, [], leaking_tenants()
     for t in sorted({b[2] for b in booked}):
         mine = [b for b in booked if b[2] == t]
         for a, z in list(zip(mine[0::2], mine[1::2]))[:pairs]:
@@ -79,18 +91,17 @@ def start(rate, pairs):
             bg(a[0], f"ip netns exec gpu{a[1]} iperf3 -6 -c {z[3]}::2 -p {port} -b {rate} -P 2 -t 86400")
             flows.append(f"backend tenant{t}: {a[0]}/gpu{a[1]} -> {z[0]}/gpu{z[1]} (rail {a[1]} -> rail {z[1]})")
             port += 1
-        if t not in NET:   # tenant3..10: backend-only (pre-configured Backend groups, owner 2026-12-01), no frontend leg
+        if t not in leaks:   # island, or no VPC yet (GPU booked in the backend only): no path to storage
             continue
         s, g = mine[0][0], mine[0][1]
-        dst = STORAGE.get(t, STORAGE["1"])
-        target = "storage-1" if dst == STORAGE["1"] else "storage-2"
+        target, dst = STORAGE[int(t) % 2]
         sh(target, f"iperf3 -s -D -p {port}", check=True)
-        src_ip = f"{NET[t]}.{100 + 10 * int(s.rsplit('-', 1)[1]) + g}"
+        src_ip = f"{t}.{t}.{t}.{10 * int(s.rsplit('-', 1)[1]) + g}"   # tenant N = N.N.N.<GPU number>
         bg(s, f"ip netns exec gpu{g} iperf3 -c {dst} -B {src_ip} -p {port} -b {rate} -t 86400")
         flows.append(f"storage tenant{t}: {s}/gpu{g} -> {target} ({dst})")
         port += 1
     sh("storage-2", f"iperf3 -s -D -p {port}", check=True)
-    bg("shared-service", f"iperf3 -c 10.10.10.12 -p {port} -b {rate} -t 86400")
+    bg("shared-service", f"iperf3 -c 192.168.10.12 -p {port} -b {rate} -t 86400")
     flows.append("shared-services: shared-service -> storage-2 (routed inside the VPC)")
     print(f"started {len(flows)} flows at {rate} per stream:\n  " + "\n  ".join(flows))
     print("stop with: python3 traffic/neocloud-traffic.py stop")
