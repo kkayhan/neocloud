@@ -22,7 +22,8 @@ Host VPC colours are static (= the `frontend` labels of gen-topology.py FE_HOSTS
 storage-1 (trunk of every tenant VLAN);
 GPU tiles: one colour per tenant = lib/tenants.py COLOURS, the same colours as the EDA GUI dashboard NeoCloud Operations
 (owner 2026-12-07: "map 10 colors to grafana so eda and grafana colors align"; replaced the same day's two-colour scheme);
-light fill + border and pill T1..T10 in the tenant colour. Legend box "GPUs per tenant" (lower left) = colour + live count.
+light fill + border and pill T1..T10 in the tenant colour. No tenant key / GPU count legend (owner 2026-12-07: "no need to
+show the tenant color on the grafana dashboard, once they are assigned we see the colors there anyways").
 Switch icons all dark blue (owner 2026-12-07: leaves "like spines"; leaves were orange).
 GPU servers (owner 2026-11-02: "GPU Server N" + "multitenancy at GPU/NIC level similar to aifabric ... use labels"):
 neutral card titled "GPU Server N" (no icon, no subtitle since 2026-12-07, owner) + 4 LIVE GPU tiles (GPU G = NIC ethG =
@@ -389,19 +390,6 @@ for col, lab in [("#4BDD33", "up"), ("#FF3154", "down")]:
     deco.append(f'<circle cx="{xx + 5}" cy="{ly - 4}" r="5" fill="{col}" stroke="#475569" stroke-width="1"/>')
     deco.append(text(xx + 15, ly, lab, size=11, fill="#475569", weight="500", anchor="start"))
     xx += 15 + len(lab) * 6.6 + 18
-# tenant key in the empty lower left (beside the backend): colour + live GPU count per tenant (cell gpus:<n>, 0 = free);
-# columns tenant1-5 | tenant6-10 | free
-area(40, 682, 740, 1070, "GPUs per tenant · live count · same colours as the EDA dashboard NeoCloud Operations")
-for i, t in enumerate([*TENANTS_N, 0]):
-    col_i, row = divmod(i, 5) if t else (2, 0)
-    kx, ky = 80 + 220 * col_i, 760 + 64 * row
-    fill, ink = TENANT[t]
-    deco.append(f'<rect x="{kx}" y="{ky - 17}" width="110" height="34" rx="17" fill="{fill}" stroke="{ink}" '
-                'stroke-width="1.6"/>')
-    deco.append(text(kx + 55, ky + 5, f"tenant{t}" if t else "free", size=15, fill=ink, weight="700"))
-    pills_svg.append(f'<g id="cell-gpus:{t}">' + pill_html(kx + 140, ky, size=15, word="n",
-                     extra=" font-weight: 700; padding: 1px 6px;") + "</g>")
-    cells.append((f"gpus:{t}", f"gpus:{t}", "count"))
 deco.append(text(24, ly - 24, "arrow = direction · pill = live rate per direction · host and backend cables: colour only · "
                  "E/W spine pills = sum of its 4 ISLs (▲ to the rail leaves, ▼ from them) · GPU tile = tenant of that GPU (live EDA label)",
                  size=11, fill="#94a3b8", weight="500", anchor="start"))
@@ -425,7 +413,6 @@ pc += thr("thresholds-traffic", T_LINK)
 pc += thr("thresholds-tenant-card", [(TENANT[t][0], t) for t in sorted(TENANT)])
 pc += thr("thresholds-tenant-text", [(TENANT[t][1], t) for t in sorted(TENANT)])
 pc += ["  label-config: &label-config", "    separator: replace", "    units: bps", "    decimalPoints: 0",
-       "  count-config: &count-config", "    separator: replace", "    units: none", "    decimalPoints: 0",
        "  tenant-config: &tenant-config", "    separator: replace", "    valueMappings:",
        '      - { value: null, text: "?" }', '      - { value: 0, text: "free" }']
 pc += [f'      - {{ value: {n}, text: "T{n}" }}' for n in TENANTS_N]
@@ -437,8 +424,6 @@ for cid, dref, kind in cells:
                "    strokeColor:", "      thresholds: *thresholds-traffic"]
     elif kind == "rate":
         pc += ["    label: *label-config"]
-    elif kind == "count":
-        pc += ["    label: *count-config"]
     elif kind == "tenant-card":
         pc += ["    fillColor:", "      thresholds: *thresholds-tenant-card",
                "    strokeColor:", "      thresholds: *thresholds-tenant-text"]          # border = tenant colour
@@ -483,10 +468,6 @@ def tenant_expr():
     return " or ".join(parts)
 
 
-def count_expr(name):
-    return f'count({RES.replace("{t}", name)}) or vector(0)'
-
-
 TARGETS = [
     target("A", f"last_over_time(node_srl_interface_oper_state{{{SEL}}}[{WIN_OPER}])",
            "oper-state:{{node_name}}:{{interface_name}}"),
@@ -497,8 +478,7 @@ TARGETS = [
     target("D", ews_expr("node_srl_interface_traffic_rate_out_bps"), "ews:{{node_name}}:out"),
     target("E", ews_expr("node_srl_interface_traffic_rate_in_bps"), "ews:{{node_name}}:in"),
     target("G", tenant_expr(), "tenant:{{gpu}}"),
-    target("L", count_expr(""), "gpus:0"),
-] + [target(f"N{n}", count_expr(f"tenant{n}"), f"gpus:{n}") for n in TENANTS_N]   # GPUs per tenant (legend box)
+]
 flow = {
     "id": 1, "type": "andrewbmchugh-flow-panel", "title": "", "transparent": True,
     "datasource": DS, "gridPos": {"h": 31, "w": 24, "x": 0, "y": 0}, "interval": "1s",
@@ -553,8 +533,8 @@ def check():
     ten = {0: "free", **{n: f"T{n}" for n in TENANTS_N}}
     for g in GPU:
         print(f"  {g}: " + " ".join(f"G{r}={ten.get(keys.get(f'tenant:{g}:{r}'), '?')}" for r in range(1, RAILS + 1)))
-    print("  GPUs per tenant: " + " · ".join(f"{f'tenant{t}' if t else 'free'} {int(keys.get(f'gpus:{t}', -1))}"
-                                              for t in [*TENANTS_N, 0]))
+    per = [keys.get(f"tenant:{g}:{r}") for g in GPU for r in range(1, RAILS + 1)]
+    print("  GPUs per tenant: " + " · ".join(f"{ten[t]} {per.count(t)}" for t in [*TENANTS_N, 0] if per.count(t)))
     return 1 if miss else 0
 
 
