@@ -25,6 +25,11 @@ GPUS = [10 * s + g for s in SERVERS for g in RAILS]          # 11..14, 21..24, 3
 SHARED = {"shared-service": "192.168.20.10"}           # reached by route leaking (storage left it 2026-12-07)
 SHARED_SUBNETS = ["192.168.20.0/24"]
 STORAGE_HOST = "storage-1"                              # per-tenant storage: N.N.N.250 in its netns tenantN
+# one colour per tenant, the ONLY copy (owner 2026-12-07: "map 10 colors to grafana so eda and grafana colors align"):
+# n -> (light fill of the Grafana GPU tile, the tenant colour = EDA GUI dashboard slices + Grafana tile border/pill text)
+COLOURS = {1: ("#dbeafe", "#2563eb"), 2: ("#ffedd5", "#ea580c"), 3: ("#ede9fe", "#7c3aed"), 4: ("#ccfbf1", "#0f766e"),
+           5: ("#fce7f3", "#db2777"), 6: ("#fef3c7", "#b45309"), 7: ("#e0e7ff", "#4338ca"), 8: ("#ecfccb", "#4d7c0f"),
+           9: ("#cffafe", "#0e7490"), 10: ("#ffe4e6", "#be123c")}
 
 
 def vlan(n): return 100 + n

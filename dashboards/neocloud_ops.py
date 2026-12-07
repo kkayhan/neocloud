@@ -29,6 +29,7 @@ from email.utils import formatdate
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
 import eda_auth   # noqa: E402  (lib/eda_auth.py: saved connection + Keycloak login)
+import tenants as tn  # noqa: E402  (lib/tenants.py: COLOURS = the tenant colours, shared with the Grafana map)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "neocloud-ops.json")
@@ -38,14 +39,12 @@ NS = "neocloud"
 NS_UUID = uuid.UUID("5d1c1a57-8e0c-4d9e-9a3e-0e0c10d00001")   # fixed => stable uuids per title
 
 GOOD, BAD, IDLE, INFO = "#3bb34a", "#c71e1e", "#9aa5b1", "#005aff"
-T1, T2, FREE = "#2563eb", "#ea580c", "#cbd5e1"                 # = Grafana topology tenant colours
+FREE = "#cbd5e1"
 SEV = [("Critical", "critical", "#c71e1e"), ("Major", "major", "#fc7319"),
        ("Minor", "minor", "#ffac0a"), ("Warning", "warning", "#ffe12b")]
 # tenant1..tenant10 = the Backend's pre-configured isolation groups (owner 2026-12-01), created on demand by the tools.
-# Same colours as the Grafana topology GPU tiles (telemetry/build-dashboard.py TEN).
-TENANTS = [("tenant1", T1), ("tenant2", T2), ("tenant3", "#7c3aed"), ("tenant4", "#0f766e"), ("tenant5", "#db2777"),
-           ("tenant6", "#b45309"), ("tenant7", "#4338ca"), ("tenant8", "#4d7c0f"), ("tenant9", "#0e7490"),
-           ("tenant10", "#be123c")]
+# Colours from lib/tenants.py COLOURS = the same as the Grafana map's GPU tiles (owner 2026-12-07).
+TENANTS = [(f"tenant{n}", tn.COLOURS[n][1]) for n in tn.TENANT_IDS]
 SERVERS = [f"gpu-server-{s}" for s in range(1, 5)]
 RAILS = [f"be-rail-{r}" for r in range(1, 5)]
 SPINES = [f"be-spine-{s}" for s in range(1, 3)]
