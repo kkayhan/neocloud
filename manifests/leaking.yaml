@@ -7,9 +7,10 @@
 # and removed in any order (WHY: a per-tenant statement here + EDA revert would restore this object to an older state).
 #
 #   VRF (Router)            routeLeaking export                          routeLeaking import
-#   tenantN-vrf             N.N.N.0/24 (leak-tenantN-export)             shared (192.168.10.0/24 + 192.168.20.0/24)
-#   shared-services-vrf     192.168.10.0/24 (storage)                    any tenant /24 of PrefixSet tenant-subnets
-#                           + 192.168.20.0/24 (shared-service)           (1.1.1.0/24 … 10.10.10.0/24)
+#   tenantN-vrf             N.N.N.0/24 (leak-tenantN-export)             shared (192.168.20.0/24)
+#   shared-services-vrf     192.168.20.0/24 (shared-service)             any tenant /24 of PrefixSet tenant-subnets
+#                                                                        (1.1.1.0/24 … 10.10.10.0/24)
+#   storage is NOT leaked since 2026-12-07 (owner Q1-Q3 A): per-tenant storage on the tenant's own VLAN (vpcs.yaml).
 #   island tenant (shared_services false) = VN without routeLeaking and without its 3 leak objects.
 #   ⇒ tenant <-> shared; tenant <-> tenant NEVER (no tenant imports another; shared exports only its own prefixes ⇒
 #     non-transitive).
@@ -25,7 +26,6 @@ kind: PrefixSet
 metadata: { name: shared-services-subnet, namespace: neocloud }
 spec:
   prefixes:
-    - { prefix: 192.168.10.0/24, startRange: 24, endRange: 32 }   # storage
     - { prefix: 192.168.20.0/24, startRange: 24, endRange: 32 }   # shared-service
 ---
 apiVersion: routingpolicies.eda.nokia.com/v1

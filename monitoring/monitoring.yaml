@@ -3,8 +3,8 @@
 #
 # 1 Threshold port-traffic-high: every row of .namespace.node.srl.interface.traffic-rate (every port of every switch;
 #   a Threshold has no row filter, eda-demo § THRESHOLD) on out-bps, rising: warning 1 Mb/s, major 10 Mb/s, critical
-#   50 Mb/s (lab scale: idle ports ≈1 kb/s; iperf3 30 Mb/s storage-1 -> storage-2 (verify § 7) ⇒ major on the storage ports + ISLs on the path,
-#   measured 2026-11-09). Rate (not a counter) ⇒ the alarm follows the traffic down. Alarm type
+#   50 Mb/s (lab scale: idle ports ≈1 kb/s; verify § 7 ping flood shared-service -> gateway ≈2.5 Mb/s ⇒ warning on one
+#   leaf port, measured 2026-12-07; until then iperf3 30 Mb/s storage-1 -> storage-2 ⇒ major, measured 2026-11-09). Rate (not a counter) ⇒ the alarm follows the traffic down. Alarm type
 #   = "<spec.name>thresholdexceeded" = PortTrafficHighthresholdexceeded. generateOverlay ⇒ topology overlay in the GUI.
 # 2 Provider alert-sink: shoutrrr generic webhook to the in-lab receiver (alert-sink.yaml), plain HTTP, JSON body.
 #   Swap the uri for slack://… / teams://… / smtp://… to reach a real channel (outside the lab: owner decision).

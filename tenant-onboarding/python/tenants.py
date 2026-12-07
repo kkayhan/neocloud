@@ -2,24 +2,28 @@
 """neocloud — GPU tenancy by file, python + EDA REST API side (owner 2026-12-01): makes EDA match tenants.yaml.
 
   python3 tenants.py show                       every GPU: number, switch port (LLDP), EDA labels agree, tenant
-  python3 tenants.py plan  [tenants.yaml]       what apply would change + an EDA dry run (nothing is committed)
+  python3 tenants.py plan  [tenants.yaml]       EDA dry run of the file (nothing is committed)
   python3 tenants.py apply [tenants.yaml] [--yes]
-                                                plan, then ONE EDA transaction (all or nothing) after a yes
+                                                dry run, then ONE EDA transaction (all or nothing) after a yes
 
 Declarative (owner Q7/Q10, 2026-12-01): the file is the desired state of tenants 6-10 (owner R3-Q3 B: Terraform owns
 1-5, ../terraform/tenants.auto.tfvars). A tenant in the file = its VPC exists (also with gpus: []) and exactly its listed
 GPUs carry its label; a tenant 6-10 missing from the file = its VPC deleted, its GPUs released. Nothing outside 6-10 is
 ever changed: a GPU listed here but booked by tenants 1-5 is refused.
 Rules (lib/tenants.py): tenant N = VLAN 100+N, subnet N.N.N.0/24 (gateway .1), GPU SG = N.N.N.SG; GPU SG = GPU G of
-GPU Server S. Its switch port is found by LLDP (rail-leaf port whose neighbour announces gpu-server-S / ethG) and must
+GPU Server S. Its switch port is found by LLDP (be-rail port whose neighbour announces gpu-server-S / ethG) and must
 agree with EDA's port labels (host, rail): any disagreement refuses the WHOLE change, both views printed (owner R2-Q6 A,
 strict, as aifabric 2026-11-18).
-How (measured 2026-12-01, dry runs 2902-2904): REST transaction items `replace` = create-or-update (identical = no
-change), `delete` of an absent object = no-op ⇒ one transaction carries every create/update/delete + the label patches.
+How: tenant NETWORKS are sent blind, no comparison with live (owner Q2 B 2026-12-07: "i don't need script telling me
+what will change"): every tenant in the file = `replace` of its objects, every tenant 6-10 not in the file = `delete` of
+every object it can own. EDA makes that idempotent (measured 2026-12-01, dry runs 2902-2904): `replace` = create-or-
+update, identical = no switch change; `delete` of an absent object = no-op. EDA's dry run says what really changes.
+GPU LABELS are still compared with live: the file names GPUs, EDA knows ports (LLDP), Terraform's GPUs must be refused,
+and a JSON-patch `remove` of an absent label fails the whole transaction.
 Label patches carry a JSON-patch `test` of the port's labels as read (compare-and-swap: a concurrent change makes EDA
 refuse the transaction, eda-terraform skill). EDA user `orchestrator` (deploy.sh phase users), so its transactions
 show apart from Terraform's (`terraform`) and a human's.
-Server side: the tool only talks to EDA; the GPU VMs follow by `bash ../../hosts.sh --follow` (owner R2-Q5 A).
+Server side: the tool only talks to EDA; the GPU VMs follow by `python3 ../../traffic.py start` (owner R2-Q5 A).
 """
 import argparse
 import json
@@ -151,7 +155,7 @@ def discover():
     """GPU number -> {port, lldp ports, label gpu, tenant (label backend), labels}; every one of the 16 GPUs"""
     lldp = {}
     for r in eql('.namespace.node.srl.system.lldp.interface.neighbor fields [system-name, port-id] where '
-                 '(.namespace.node.name ~ "^rail-leaf-" and .namespace.node.srl.system.lldp.interface.name ~ "^ethernet-1/[0-9]+$")'):
+                 '(.namespace.node.name ~ "^be-rail-" and .namespace.node.srl.system.lldp.interface.name ~ "^ethernet-1/[0-9]+$")'):
         s, p = r.get("system-name", ""), r.get("port-id", "")
         if s.startswith("gpu-server-") and s[11:].isdigit() and p.startswith("eth") and p[3:].isdigit():
             port = f'{r[".namespace.node.name"]}-{r[".namespace.node.srl.system.lldp.interface.name"].replace("/", "-")}'
@@ -169,40 +173,14 @@ def discover():
     return out
 
 
-def objects_live():
-    live = {}
-    for kind in ("VirtualNetwork", "Policy", "PrefixSet"):
-        for n, i in items(kind).items():
-            live[(kind, n)] = i
-    return live
+# ---------------------------------------------------------------------------- the transaction items
+def delete_item(kind, name):
+    return {"type": {"delete": {"gvk": dict(zip(("group", "version"), GVK[kind][:2]), kind=kind),
+                                "name": name, "namespace": T.NS}}}
 
 
-# ---------------------------------------------------------------------------- the diff
-def contains(want, have):
-    """True when everything the file wants is in the live object. WHY not ==: EDA stores defaults the template does not
-    write (eviPool, encapOptions, macLearning, ipMTU, arpTimeoutSeconds …, measured 2026-12-01) ⇒ an exact compare
-    planned an 'update' of every tenant VN on every run (EDA dry run: 0 switches)."""
-    if isinstance(want, dict):
-        return isinstance(have, dict) and all(contains(v, have.get(k)) for k, v in want.items())
-    if isinstance(want, list):
-        return isinstance(have, list) and len(want) == len(have) and all(contains(w, h) for w, h in zip(want, have))
-    return want == have or str(want) == str(have)
-
-
-def same(kind, want, have):
-    """the live object needs no update: everything wanted is there AND the optional fields the template controls are
-    absent when the template leaves them out (routeLeaking: an island VN must lose it; found 2026-12-01: the subset
-    check alone kept a leaking VN while its policies were deleted ⇒ EDA dry run 2930 failed 'missing dependency')"""
-    if not contains(want, have):
-        return False
-    if kind == "VirtualNetwork":
-        return [bool(r.get("spec", {}).get("routeLeaking")) for r in want.get("routers", [])] == \
-               [bool(r.get("spec", {}).get("routeLeaking")) for r in (have or {}).get("routers", [])]
-    return True
-
-
-def diff(want, leak, gpus, live):
-    """-> (crs, lines, refusals)"""
+def build(want, leak, gpus):
+    """-> (crs, lines, refusals). Networks blind (see the module text), GPU labels from the live labels."""
     crs, lines, refuse = [], [], []
     for g, t in sorted(want.items()):
         gi = gpus[g]
@@ -213,26 +191,18 @@ def diff(want, leak, gpus, live):
             refuse.append(f"GPU {g} is booked by {gi['tenant']} (Terraform's range 1-5)")
     if refuse:
         return [], [], refuse
-    for t in RANGE:                                         # tenant networks
-        name = f"tenant{t}"
-        if t in leak:
-            mine = {(o["kind"], o["metadata"]["name"]): o for o in T.tenant_objects(t, leak[t])}
-            for k, o in mine.items():
-                cur = live.get(k)
-                if cur is None or not same(k[0], o["spec"], cur.get("spec")):
-                    crs.append({"type": {"replace": {"value": o}}})
-                    lines.append(f"{name}: {'create' if cur is None else 'update'} {k[0]} {k[1]}")
-            for kind, n in T.tenant_object_ids(t):
-                if (kind, n) in live and (kind, n) not in mine:
-                    crs.append({"type": {"delete": {"gvk": dict(zip(("group", "version"), GVK[kind][:2]), kind=kind),
-                                                    "name": n, "namespace": T.NS}}})
-                    lines.append(f"{name}: delete {kind} {n} ({'island' if not leak[t] else 'not needed'})")
+    absent = []
+    for t in RANGE:                                         # tenant networks: replace what the file wants, delete the rest
+        mine = T.tenant_objects(t, leak[t]) if t in leak else []
+        keep = {(o["kind"], o["metadata"]["name"]) for o in mine}
+        crs += [{"type": {"replace": {"value": o}}} for o in mine]
+        crs += [delete_item(k, n) for k, n in T.tenant_object_ids(t) if (k, n) not in keep]
+        if mine:
+            lines.append(f"tenant{t}: replace its network{'' if leak[t] else ' (island: leak objects deleted)'}")
         else:
-            for kind, n in T.tenant_object_ids(t):
-                if (kind, n) in live:
-                    crs.append({"type": {"delete": {"gvk": dict(zip(("group", "version"), GVK[kind][:2]), kind=kind),
-                                                    "name": n, "namespace": T.NS}}})
-                    lines.append(f"{name}: delete {kind} {n} (tenant not in the file)")
+            absent.append(f"tenant{t}")
+    if absent:
+        lines.append(f"{', '.join(absent)}: not in the file, deleted (no-op where they do not exist)")
     for g in T.GPUS:                                        # GPU labels
         gi, t = gpus[g], want.get(g)
         target = f"tenant{t}" if t else None
@@ -257,7 +227,7 @@ def backend_prefixes():
     """switch port -> the /64 EDA rendered on it (booked ports only; EDAManagedIPv6, allocated by EDA, not by rail)"""
     out = {}
     for r in eql(".namespace.node.srl.interface.subinterface.ipv6.address fields [ip-prefix] where "
-                 "(.namespace.node.name ~ \"^rail-leaf-\" and .namespace.node.srl.interface.subinterface.index = 1)"):
+                 "(.namespace.node.name ~ \"^be-rail-\" and .namespace.node.srl.interface.subinterface.index = 1)"):
         p = r.get("ip-prefix", "")
         if p.startswith("fd"):
             port = f'{r[".namespace.node.name"]}-{r[".namespace.node.srl.interface.name"].replace("/", "-")}'
@@ -279,22 +249,22 @@ def show():
         if n:
             owner += " (tf)" if n < 6 else " (py)"
         print(f"{g:<4} {port:28} {agree:11} {owner:14} {addr}")
+    ts = sorted({int(gpus[g]["tenant"][6:]) for g in T.GPUS if gpus[g]["tenant"][6:].isdigit()})
+    if ts:                                                  # per-tenant storage (owner 2026-12-07 Q1-Q3 A)
+        print(f"storage ({T.STORAGE_HOST}, on each tenant's own VLAN): "
+              + " · ".join(f"tenant{n} {T.storage_ip(n)}" for n in ts))
 
 
 def plan_or_apply(path, apply, yes):
     want, leak = load(path)
-    gpus, live = discover(), objects_live()
-    crs, lines, refuse = diff(want, leak, gpus, live)
+    crs, lines, refuse = build(want, leak, discover())
     if refuse:
         sys.exit("refused, nothing changed (fix the cabling / topology or the file first):\n  " + "\n  ".join(refuse))
-    if not crs:
-        print("nothing to change: EDA matches " + os.path.basename(path))
-        return 0
-    print(f"changes ({len(crs)} items, one transaction):\n  " + "\n  ".join(lines))
-    desc = f"tenants.yaml: {len(lines)} change(s) to tenants 6-10 (python)"
+    print(f"sending {len(crs)} items, one transaction:\n  " + "\n  ".join(lines))
+    desc = f"tenants.yaml: tenants 6-10 as in the file (python)"
     tid, ok, nodes, errs = transaction(crs, "DRY RUN " + desc, True)
     print(f"EDA dry run: transaction {tid} {'OK' if ok else 'FAILED'}, switches that would change: "
-          f"{len(nodes)} ({', '.join(nodes)})")
+          f"{len(nodes)}" + (f" ({', '.join(nodes)})" if nodes else " (EDA already matches the file)"))
     if not ok:
         sys.exit("dry run failed, nothing committed:\n  " + "\n  ".join(errs[:10]))
     if not apply:
@@ -305,7 +275,7 @@ def plan_or_apply(path, apply, yes):
     tid, ok, nodes, errs = transaction(crs, desc, False)
     if not ok:
         sys.exit(f"transaction {tid} FAILED, EDA changed nothing:\n  " + "\n  ".join(errs[:10]))
-    print(f"applied: transaction {tid}, {len(nodes)} switch(es) changed. GPU VMs follow via hosts.sh --follow.")
+    print(f"applied: transaction {tid}, {len(nodes)} switch(es) changed. GPU VMs follow via traffic.py (python3 traffic.py start).")
     return 0
 
 

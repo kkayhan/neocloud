@@ -4,7 +4,7 @@ A GPU cloud sells single GPUs to tenants. In this lab that is one step for the n
 switch port of each GPU. EDA does the rest. This folder shows how an orchestrator does it: from a file that says which
 GPU belongs to which tenant, with Terraform or with a short Python script that talks to EDA's REST API.
 
-After a deploy there is no tenant: all 16 GPUs are free and only the shared services (storage, shared-service) exist.
+After a deploy there is no tenant: all 16 GPUs are free and only the shared services (shared-service) exist.
 
 ## How it works
 
@@ -25,7 +25,8 @@ print both views.
 | frontend VLAN | 100 + N | 103 |
 | frontend subnet | `N.N.N.0/24`, gateway `N.N.N.1` | `3.3.3.0/24` |
 | GPU address | `N.N.N.<GPU number>` | GPU 23 = `3.3.3.23` |
-| shared services | storage `192.168.10.0/24` and shared-service `192.168.20.0/24` by route leaking, unless the tenant is an island (`shared_services: false`) | |
+| storage | its own storage `N.N.N.250` on its own VLAN (storage-1, one network namespace per tenant), no route leaking, islands included | `3.3.3.250` |
+| shared services | shared-service `192.168.20.0/24` by route leaking, unless the tenant is an island (`shared_services: false`) | |
 
 Tenants never reach each other. The shared-services side is configured once, for all ten tenants, so adding or
 removing a tenant never edits a shared object.
@@ -86,9 +87,12 @@ tenants:
   7: { gpus: [43], shared_services: false }
 ```
 
-Then `python3 tenants.py plan` lists the changes and runs an EDA dry run (nothing changes), and
-`python3 tenants.py apply` does the same and, after a yes, commits everything as **one** EDA transaction, all or
-nothing, as user **orchestrator**. Run it again and it says "nothing to change".
+Then `python3 tenants.py plan` runs an EDA dry run of the file (nothing changes), and `python3 tenants.py apply`
+does the same and, after a yes, commits everything as **one** EDA transaction, all or nothing, as user
+**orchestrator**. The tool does not compare the tenant networks with what exists: it sends every tenant in the file
+as a create-or-update (`replace`) and a delete for every tenant 6-10 that is not in the file, and EDA works out what
+really changes (identical objects change no switch, deleting a missing object does nothing). Only the GPU labels are
+read first: the file names GPUs, EDA knows switch ports. Run it again and EDA's dry run reports 0 switches to change.
 
 ## By hand in the GUI (tenant2)
 
@@ -96,8 +100,9 @@ Create (paste each object from `gui/tenant2.yaml` into the form's YAML view):
 
 1. Routing Policies → Prefix Sets → `tenant2-subnet`.
 2. Routing Policies → Policies → `leak-tenant2-export` and `leak-tenant2-import`.
-3. Virtual Networks → Virtual Networks → `tenant2`: router, bridge domain, anycast gateway 2.2.2.1, VLAN 102.
-4. Topology → Interfaces → `rail-leaf-1-ethernet-1-3` … `rail-leaf-4-ethernet-1-3`: add label `backend=tenant2`.
+3. Virtual Networks → Virtual Networks → `tenant2`: router, bridge domain, anycast gateway 2.2.2.1, VLAN 102 on the
+   GPU servers' trunks and on storage-1's trunk (tenant2's storage 2.2.2.250 comes with it).
+4. Topology → Interfaces → `be-rail-1-ethernet-1-3` … `be-rail-4-ethernet-1-3`: add label `backend=tenant2`.
    This books GPUs 31-34. Nothing else needs editing: the AI Backend and the shared services already know tenant2.
 
 Commit everything in one go from the Basket, or object by object. To undo: Transactions → Revert. tenant2 is in
@@ -106,8 +111,10 @@ Terraform's range, so don't list it in `tenants.auto.tfvars` while the hand-made
 ## The GPU servers
 
 The tools only talk to EDA, like a real orchestrator talks to the network. The GPU VMs in the lab pick up their
-addresses when `bash hosts.sh --follow` runs in a terminal (from the repository root): it watches the GPU labels and
-configures each GPU VM within seconds. Without it, run `bash hosts.sh gpu-server-<S>` after a change.
+addresses when the demo follower runs (`python3 traffic.py start` from the repository root, once before the demo):
+it watches the GPU labels and tenant networks, configures each GPU VM and each tenant's storage within seconds, and
+runs the demo traffic for the provisioned tenants. Without it, run `bash hosts.sh gpu-server-<S> storage-1` after a
+change.
 
 ## Safety checks
 

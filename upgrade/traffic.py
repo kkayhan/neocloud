@@ -3,9 +3,11 @@
 
 Flows are chosen at `start` from the LIVE lab (since 2026-12-01 the baseline books no GPU; tenants come from
 tenant-onboarding/terraform + python), 10 pings/s each, only along paths that SHOULD work (tenants are isolated on purpose):
-  storage, shared-svc     storage-1 -> storage-2 (L2) and -> shared-service (routed in VRF shared-services): always
+  shared-gw   shared-service -> its anycast gateway 192.168.20.1 (dual-homed on fe-leaf-1/2): always
   per tenant (first 3 tenants with booked GPUs, lowest GPU numbers first):
-    shared-tN   lowest GPU -> its storage server (only when tenant N's VPC exists and leaks)
+    st-tN       lowest GPU -> its own storage N.N.N.250 (storage-1 netns tenantN, tenant VLAN; when its VPC exists,
+                islands too; per-tenant storage since 2026-12-07, owner Q1-Q3 A)
+    shared-tN   lowest GPU -> shared-service 192.168.20.10 (only when tenant N's VPC exists and leaks)
     fe-tN       GPU -> another GPU of the tenant, frontend N.N.N.<GPU number> (only when its VPC exists)
     be-tN       GPU -> a GPU of the tenant on another rail, backend /64 (offline by design while its rail's tranche runs)
 The chosen list is kept in /tmp/neocloud-upgrade-flows.json until `stop` (report/watch read it). Each ping runs INSIDE the
@@ -34,7 +36,6 @@ def _kubectl(root):
 K = _kubectl(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STATE = "/tmp/neocloud-upgrade-flows.json"
-STORAGE = {1: "192.168.10.11", 0: "192.168.10.12"}            # tenant N % 2 -> storage server (as traffic/neocloud-traffic.py)
 GROUP = {1: "a", 2: "a", 3: "b", 4: "b"}                       # rail -> upgrade tranche (upgrade/setup.sh: rails <= 2 = a)
 LOG = "/tmp/nbup-{}.log"
 NOLOG = "__nbup_nolog__"
@@ -42,8 +43,7 @@ NOLOG = "__nbup_nolog__"
 
 def choose():
     """[(id, source sim, netns, ping args, what, tranche that takes it offline)] from the live bookings + VPCs"""
-    fl = [("storage", "storage-1", "", "192.168.10.12", "storage-1 -> storage-2 (leaf-1/2, L2)", ""),
-          ("shared-svc", "storage-1", "", "192.168.20.10", "storage -> shared-service (routed inside VRF shared-services)", "")]
+    fl = [("shared-gw", "shared-service", "", "192.168.20.1", "shared-service -> anycast gateway (fe-leaf-1/2)", "")]
     script = f"K={K}; NS=neocloud; eval \"$(sed -n '/^gpu_state(){{/,/^}}/p' {ROOT}/hosts.sh)\"; gpu_state"
     rows = [l.split() for l in subprocess.run(["bash", "-c", script], capture_output=True, text=True).stdout.splitlines()]
     gpus = sorted((int(t), 10 * int(h.rsplit("-", 1)[1]) + int(g), h, int(g), p)
@@ -56,9 +56,11 @@ def choose():
         mine = [g for g in gpus if g[0] == t]
         _, num, host, rail, _ = mine[0]
         if str(t) in vpc:
+            fl.append((f"st-t{t}", host, f"gpu{rail}", f"{t}.{t}.{t}.250",
+                       f"tenant{t} GPU {num} -> its storage (fe-leaf-3/4 -> 1/2, tenant VLAN, L2)", ""))
             if vpc[str(t)]:
-                fl.append((f"shared-t{t}", host, f"gpu{rail}", STORAGE[t % 2],
-                           f"tenant{t} GPU {num} -> storage (leaf-3/4 -> 1/2, route leaking)", ""))
+                fl.append((f"shared-t{t}", host, f"gpu{rail}", "192.168.20.10",
+                           f"tenant{t} GPU {num} -> shared-service (fe-leaf-3/4 -> 1/2, route leaking)", ""))
             if len(mine) > 1:
                 o = mine[1]
                 fl.append((f"fe-t{t}", host, f"gpu{rail}", f"{t}.{t}.{t}.{o[1]}", f"tenant{t} frontend: GPU {num} -> GPU {o[1]}", ""))

@@ -813,7 +813,7 @@
                   "api": ".namespace.resources.cr.fabrics_eda_nokia_com.v1.isl fields [ name, status.operationalState as \"State\" ] where (.namespace.name = \"neocloud\")",
                   "queryType": "eql",
                   "requestType": "get",
-                  "dataTransformer": "return data.filter(r => (r.name || '').startsWith('isl-ew-spine-')).map(r => ({ State: r.State }));"
+                  "dataTransformer": "return data.filter(r => (r.name || '').startsWith('isl-be-spine-')).map(r => ({ State: r.State }));"
                 },
                 "additionalConfiguration": {
                   "children": [
@@ -951,10 +951,10 @@
               "fillWidth": true,
               "componentConfiguration": {
                 "apiConfiguration": {
-                  "api": ".namespace.node.srl.interface.traffic-rate fields [ .namespace.node.name as \"Key\", sum(in-bps) as \"In\", sum(out-bps) as \"Out\" ] where (.namespace.name = \"neocloud\" and (.namespace.node.name = \"rail-leaf-1\" or .namespace.node.name = \"rail-leaf-2\" or .namespace.node.name = \"rail-leaf-3\" or .namespace.node.name = \"rail-leaf-4\") and (.namespace.node.srl.interface.name = \"ethernet-1/1\" or .namespace.node.srl.interface.name = \"ethernet-1/2\" or .namespace.node.srl.interface.name = \"ethernet-1/3\" or .namespace.node.srl.interface.name = \"ethernet-1/4\")) sample milliseconds 2000",
+                  "api": ".namespace.node.srl.interface.traffic-rate fields [ .namespace.node.name as \"Key\", sum(in-bps) as \"In\", sum(out-bps) as \"Out\" ] where (.namespace.name = \"neocloud\" and (.namespace.node.name = \"be-rail-1\" or .namespace.node.name = \"be-rail-2\" or .namespace.node.name = \"be-rail-3\" or .namespace.node.name = \"be-rail-4\") and (.namespace.node.srl.interface.name = \"ethernet-1/1\" or .namespace.node.srl.interface.name = \"ethernet-1/2\" or .namespace.node.srl.interface.name = \"ethernet-1/3\" or .namespace.node.srl.interface.name = \"ethernet-1/4\")) sample milliseconds 2000",
                   "queryType": "eql",
                   "requestType": "get",
-                  "dataTransformer": "const o = {};\n[...data].sort((a, b) => a.Key.localeCompare(b.Key, undefined, { numeric: true })).forEach(r => { o[r.Key.replace('rail-leaf-', 'Rail ')] = (Number(r.In) || 0) + (Number(r.Out) || 0); });\nreturn [o];"
+                  "dataTransformer": "const o = {};\n[...data].sort((a, b) => a.Key.localeCompare(b.Key, undefined, { numeric: true })).forEach(r => { o[r.Key.replace('be-rail-', 'Rail ')] = (Number(r.In) || 0) + (Number(r.Out) || 0); });\nreturn [o];"
                 },
                 "additionalConfiguration": {
                   "maxDataPoints": "150",
@@ -976,10 +976,10 @@
               "fillWidth": true,
               "componentConfiguration": {
                 "apiConfiguration": {
-                  "api": ".namespace.node.srl.interface.traffic-rate fields [ .namespace.node.name as \"Key\", sum(in-bps) as \"In\", sum(out-bps) as \"Out\" ] where (.namespace.name = \"neocloud\" and (.namespace.node.name = \"ew-spine-1\" or .namespace.node.name = \"ew-spine-2\") and (.namespace.node.srl.interface.name = \"ethernet-1/1\" or .namespace.node.srl.interface.name = \"ethernet-1/2\" or .namespace.node.srl.interface.name = \"ethernet-1/3\" or .namespace.node.srl.interface.name = \"ethernet-1/4\")) sample milliseconds 2000",
+                  "api": ".namespace.node.srl.interface.traffic-rate fields [ .namespace.node.name as \"Key\", sum(in-bps) as \"In\", sum(out-bps) as \"Out\" ] where (.namespace.name = \"neocloud\" and (.namespace.node.name = \"be-spine-1\" or .namespace.node.name = \"be-spine-2\") and (.namespace.node.srl.interface.name = \"ethernet-1/1\" or .namespace.node.srl.interface.name = \"ethernet-1/2\" or .namespace.node.srl.interface.name = \"ethernet-1/3\" or .namespace.node.srl.interface.name = \"ethernet-1/4\")) sample milliseconds 2000",
                   "queryType": "eql",
                   "requestType": "get",
-                  "dataTransformer": "const o = {};\n[...data].sort((a, b) => a.Key.localeCompare(b.Key, undefined, { numeric: true })).forEach(r => { o[r.Key.replace('ew-spine-', 'Spine ')] = (Number(r.In) || 0) + (Number(r.Out) || 0); });\nreturn [o];"
+                  "dataTransformer": "const o = {};\n[...data].sort((a, b) => a.Key.localeCompare(b.Key, undefined, { numeric: true })).forEach(r => { o[r.Key.replace('be-spine-', 'Spine ')] = (Number(r.In) || 0) + (Number(r.Out) || 0); });\nreturn [o];"
                 },
                 "additionalConfiguration": {
                   "maxDataPoints": "150",
@@ -1011,7 +1011,7 @@
               "showFilters": true,
               "componentConfiguration": {
                 "apiConfiguration": {
-                  "api": ".namespace.node.srl.interface.statistics fields [ .namespace.node.name as \"Switch\", .namespace.node.srl.interface.name as \"Port\", in-discarded-packets as \"In discards\", out-discarded-packets as \"Out discards\", in-error-packets as \"In errors\", out-error-packets as \"Out errors\", in-fcs-error-packets as \"FCS errors\" ] where (.namespace.name = \"neocloud\" and (.namespace.node.name = \"rail-leaf-1\" or .namespace.node.name = \"rail-leaf-2\" or .namespace.node.name = \"rail-leaf-3\" or .namespace.node.name = \"rail-leaf-4\" or .namespace.node.name = \"ew-spine-1\" or .namespace.node.name = \"ew-spine-2\") and .namespace.node.srl.interface.name != \"mgmt0\" and (in-discarded-packets > 0 or out-discarded-packets > 0 or in-error-packets > 0 or out-error-packets > 0 or in-fcs-error-packets > 0)) order by [ in-discarded-packets descending ]",
+                  "api": ".namespace.node.srl.interface.statistics fields [ .namespace.node.name as \"Switch\", .namespace.node.srl.interface.name as \"Port\", in-discarded-packets as \"In discards\", out-discarded-packets as \"Out discards\", in-error-packets as \"In errors\", out-error-packets as \"Out errors\", in-fcs-error-packets as \"FCS errors\" ] where (.namespace.name = \"neocloud\" and (.namespace.node.name = \"be-rail-1\" or .namespace.node.name = \"be-rail-2\" or .namespace.node.name = \"be-rail-3\" or .namespace.node.name = \"be-rail-4\" or .namespace.node.name = \"be-spine-1\" or .namespace.node.name = \"be-spine-2\") and .namespace.node.srl.interface.name != \"mgmt0\" and (in-discarded-packets > 0 or out-discarded-packets > 0 or in-error-packets > 0 or out-error-packets > 0 or in-fcs-error-packets > 0)) order by [ in-discarded-packets descending ]",
                   "queryType": "eql",
                   "requestType": "get"
                 }
@@ -1040,7 +1040,7 @@
               "showFilters": true,
               "componentConfiguration": {
                 "apiConfiguration": {
-                  "api": ".namespace.node.srl.network-instance.route-table.ipv4-unicast.route fields [ .namespace.node.srl.network-instance.name as \"VRF\", ipv4-prefix as \"Subnet\", count(ipv4-prefix) as \"Switches\" ] where (.namespace.name = \"neocloud\" and active = \"true\" and .namespace.node.srl.network-instance.name != \"mgmt\" and (ipv4-prefix = \"1.1.1.0/24\" or ipv4-prefix = \"2.2.2.0/24\" or ipv4-prefix = \"3.3.3.0/24\" or ipv4-prefix = \"4.4.4.0/24\" or ipv4-prefix = \"5.5.5.0/24\" or ipv4-prefix = \"6.6.6.0/24\" or ipv4-prefix = \"7.7.7.0/24\" or ipv4-prefix = \"8.8.8.0/24\" or ipv4-prefix = \"9.9.9.0/24\" or ipv4-prefix = \"10.10.10.0/24\" or ipv4-prefix = \"192.168.10.0/24\" or ipv4-prefix = \"192.168.20.0/24\" or ipv4-prefix = \"0.0.0.0/0\")) order by [ VRF ascending ]",
+                  "api": ".namespace.node.srl.network-instance.route-table.ipv4-unicast.route fields [ .namespace.node.srl.network-instance.name as \"VRF\", ipv4-prefix as \"Subnet\", count(ipv4-prefix) as \"Switches\" ] where (.namespace.name = \"neocloud\" and active = \"true\" and .namespace.node.srl.network-instance.name != \"mgmt\" and (ipv4-prefix = \"1.1.1.0/24\" or ipv4-prefix = \"2.2.2.0/24\" or ipv4-prefix = \"3.3.3.0/24\" or ipv4-prefix = \"4.4.4.0/24\" or ipv4-prefix = \"5.5.5.0/24\" or ipv4-prefix = \"6.6.6.0/24\" or ipv4-prefix = \"7.7.7.0/24\" or ipv4-prefix = \"8.8.8.0/24\" or ipv4-prefix = \"9.9.9.0/24\" or ipv4-prefix = \"10.10.10.0/24\" or ipv4-prefix = \"192.168.20.0/24\" or ipv4-prefix = \"0.0.0.0/0\")) order by [ VRF ascending ]",
                   "queryType": "eql",
                   "requestType": "get"
                 }

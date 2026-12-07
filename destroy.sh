@@ -15,6 +15,10 @@ case "${1:-}" in --yes|-y) YES=yes ;; -h|--help) sed -n '2,7p' "$0"; exit 0 ;; e
 nc_connect destroy "$YES" || exit 1
 K="$KUBECTL"
 
+# the demo follower (traffic.py: host config + demo traffic) would keep configuring hosts that are being deleted
+log "stop the demo follower (traffic.py) and its flows, from any copy of this folder"
+KUBECTL="$K" python3 "$HERE/traffic.py" stop 2>&1 | sed 's/^/  /' || true
+
 # digital twin (twin/twin.sh): a Branch of a lab being destroyed is useless and holds ≈27 cpu requests
 if [ -f "$HERE/twin/twin.sh" ] && $K -n eda-system get branches.core.eda.nokia.com twin >/dev/null 2>&1; then log "remove Branch twin first"; bash "$HERE/twin/twin.sh" down; fi
 log "GPU tenancy leftovers (local Terraform state, old tenant2 login = cluster-wide EDA user/group/role): tenant-onboarding/demo-reset.sh"

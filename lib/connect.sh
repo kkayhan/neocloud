@@ -15,7 +15,7 @@
 # KC_MASTER_PASSWORD override it): only it can read the secret of EDA's login client, which the API login needs.
 #
 # The answers, never the password, are saved in .state/connection.env, and .state/kubectl = kubectl pinned to that
-# kubeconfig + context, so every tool (hosts.sh, verify.sh, neocloud-ssh, traffic/, upgrade/, tenant-onboarding/ ...)
+# kubeconfig + context, so every tool (hosts.sh, verify.sh, traffic.py, neocloud-ssh, upgrade/, tenant-onboarding/ ...)
 # reaches the same EDA later without asking.
 #
 # NO licence since 2026-12-01 (owner Q4 "Drop it"): every switch is a 7220 IXR, which EDA's simulator runs without one.

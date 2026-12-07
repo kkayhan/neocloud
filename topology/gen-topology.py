@@ -3,20 +3,20 @@
 
 Design = plan.md § STATUS 2026-12-01 (owner: "remove the DC 2. make gpu backend 2 spine 4 leaf, frontend also 2 spine
 4 leaf. remove border leaf and border router and internet"). ONE datacenter, no edge, SR Linux 26.7.1 everywhere.
-  frontend (Fabric frontend)      ns-spine-1/2 + leaf-1..4 (H5)                                    8 ISLs
-                                  leaf-1/2 = storage-1, storage-2, shared-service · leaf-3/4 = the 4 GPU-server trunks
-  backend (aifabrics Backend)     ew-spine-1/2 + rail-leaf-1..4 (H5)                                8 ISLs
+  frontend (Fabric frontend)      fe-spine-1/2 + fe-leaf-1..4 (H5)                              8 ISLs
+                                  fe-leaf-1/2 = storage-1, shared-service · fe-leaf-3/4 = the 4 GPU-server trunks
+  backend (aifabrics Backend)     be-spine-1/2 + be-rail-1..4 (H5)                              8 ISLs
 Until 2026-12-01: 28 switches (+ svc-leaf-1/2 D5, leaf-5..8, 6 X1B = border leaves, border routers, DC2 border leaves,
 DCI + MACsec, VRF internet, fw-1, shared-service-2, 8 rails, 4 E/W spines); last full version in git 5f023db.
 H5 = `7220 IXR-H5-64O-512` (owner Q2 A 2026-11-02). Every 7220 model boots in EDA's simulator without a licence (the
 licence was for the X1B only, owner 2026-12-01 Q4 "Drop it"). Switch labels = short `role` + `fabric` (Q14 A).
 
 Port plan (plain ports, no breakouts):
-  ns-spine-N   e1-L -> leaf-L (L = 1..4)
-  leaf-L       e1-31 -> ns-spine-1, e1-32 -> ns-spine-2; host ports: leaf-1/2 e1-1 storage-1, e1-2 storage-2,
-               e1-3 shared-service; leaf-3/4 e1-S gpu-server-S (S = 1..4)
-  ew-spine-N   e1-R -> rail-leaf-R
-  rail-leaf-R  e1-61 -> ew-spine-1, e1-62 -> ew-spine-2; e1-S -> GPU R of gpu-server-S
+  fe-spine-N   e1-L -> fe-leaf-L (L = 1..4)
+  fe-leaf-L    e1-31 -> fe-spine-1, e1-32 -> fe-spine-2; host ports: fe-leaf-1/2 e1-1 storage-1, e1-3 shared-service
+               (e1-2 free: storage-2 removed 2026-12-07, owner "single storage node is enough"); fe-leaf-3/4 e1-S gpu-server-S (S = 1..4)
+  be-spine-N   e1-R -> be-rail-R
+  be-rail-R    e1-61 -> be-spine-1, e1-62 -> be-spine-2; e1-S -> GPU R of gpu-server-S
 Spine / connector side = LOCAL endpoint of every ISL (aifabrics stripe connector must own the local side).
 
 Hosts (network-multitool, Q14 A): dual-homed = one link with two `local` endpoints => ESI-LAG lag-<link>-local.
@@ -25,9 +25,9 @@ Hosts (network-multitool, Q14 A): dual-homed = one link with two `local` endpoin
   rail NICs `role=gpu, host=<server>, rail=<r>` (+ `backend=tenantN` once booked by a tool; none = free GPU: parked
   port, Backend free pool).
 GPU servers: object name gpu-server-N ("GPU Server N" = display name). 4 GPUs per server since 2026-12-01 (owner Q1,
-  was 8), GPU G = NIC ethG = rail G; tenant PER GPU = the `backend` label of its rail Interface (rail-leaf-G-ethernet-1-S).
+  was 8), GPU G = NIC ethG = rail G; tenant PER GPU = the `backend` label of its rail Interface (be-rail-G-ethernet-1-S).
   Inside the server sim each GPU = its own network namespace gpuG (the GPU's VM: rail NIC + a frontend leg on its
-  tenant's VLAN, hosts.sh). Frontend bond (eth5/eth6 -> leaf-3/4) = trunk of ALL tenant VLANs: LAG label
+  tenant's VLAN, hosts.sh). Frontend bond (eth5/eth6 -> fe-leaf-3/4) = trunk of ALL tenant VLANs: LAG label
   `frontend=tenant-trunk` (every tenant VLAN selects it), the host decides which GPU sits on which VLAN.
 NetworkTopology is one-shot (delete + re-create to change).
 """
@@ -38,20 +38,20 @@ NODE_PROFILE = "srlinux-ghcr-26.7.1"       # all 12 switches = the namespace's b
 H5 = "7220 IXR-H5-64O-512"
 HOST_IMAGE = "ghcr.io/srl-labs/network-multitool"
 
-NS_SPINES = ["ns-spine-1", "ns-spine-2"]
-FE_LEAVES = [f"leaf-{i}" for i in range(1, 5)]
-EW_SPINES = ["ew-spine-1", "ew-spine-2"]
+FE_SPINES = ["fe-spine-1", "fe-spine-2"]
+FE_LEAVES = [f"fe-leaf-{i}" for i in range(1, 5)]
+BE_SPINES = ["be-spine-1", "be-spine-2"]
 RAILS = 4                                   # rail leaves = GPUs per server
-RAIL_LEAVES = [f"rail-leaf-{i}" for i in range(1, RAILS + 1)]
+BE_RAILS = [f"be-rail-{i}" for i in range(1, RAILS + 1)]
 SERVERS = 4
 GPU_FE_NIC = RAILS + 1                      # GPU server frontend bond = eth5 + eth6
 
 # frontend hosts: name -> (leaf pair, leaf port, frontend label, first NIC)
-# frontend label = the VLAN the host's ESI-LAG joins (manifests/vpcs.yaml): storage | shared-service = the two subnets of
-# the shared-services VPC (ONE ip-vrf); tenant-trunk = every tenant VLAN.
+# frontend label = which VLANs the host's ESI-LAG joins: storage = trunk of every tenant VLAN (per-tenant storage, owner
+# 2026-12-07 Q1-Q3 A: the tenant template selects frontend=tenant-trunk OR frontend=storage); shared-service = VLAN 111 of
+# the shared-services VPC (manifests/vpcs.yaml, reached by route leaking); tenant-trunk = every tenant VLAN.
 FE_HOSTS = {
     "storage-1":      (FE_LEAVES[:2], 1, "storage", 1),
-    "storage-2":      (FE_LEAVES[:2], 2, "storage", 1),
     "shared-service": (FE_LEAVES[:2], 3, "shared-service", 1),
     # GPU servers: eth1..4 = rail NICs, eth5+eth6 = frontend bond = trunk of every tenant VLAN
     **{f"gpu-server-{s}": (FE_LEAVES[2:], s, "tenant-trunk", GPU_FE_NIC) for s in range(1, SERVERS + 1)},
@@ -85,7 +85,7 @@ def upgrade_group(n):
     """owner 2026-11-09 R5-Q2 A: tranche a = the first half of the rails + every odd switch of the frontend / E-W spines,
     b = rest ⇒ one of every redundant pair per tranche; GPU G (single-homed on rail G) is offline while its rail upgrades"""
     num = int(n.rsplit("-", 1)[1])
-    if n.startswith("rail-leaf-"):
+    if n.startswith("be-rail-"):
         return "a" if num <= RAILS // 2 else "b"
     return "a" if num % 2 else "b"
 
@@ -93,7 +93,7 @@ def upgrade_group(n):
 def main():
     out = []
     w = out.append
-    n_sw = len(NS_SPINES) + len(FE_LEAVES) + len(EW_SPINES) + len(RAIL_LEAVES)
+    n_sw = len(FE_SPINES) + len(FE_LEAVES) + len(BE_SPINES) + len(BE_RAILS)
     w("# GENERATED by topology/gen-topology.py — edit the generator, not this file.")
     w(f"# neocloud CSP DC lab: {n_sw} SR Linux 26.7.1 switches (frontend Fabric + GPU Backend, one datacenter),")
     w(f"# {len(FE_HOSTS)} hosts (network-multitool). One-shot NetworkTopology.")
@@ -106,10 +106,10 @@ def main():
     w("  operation: Create")
     w("  nodeTemplates:")
     for name, platform, labels in [
-        ("ns-spine", H5, {"role": "spine", "fabric": "frontend"}),
+        ("fe-spine", H5, {"role": "spine", "fabric": "frontend"}),
         ("fe-leaf", H5, {"role": "leaf", "fabric": "frontend"}),
-        ("ew-spine", H5, {"role": "spine", "fabric": "backend"}),
-        ("rail-leaf", H5, {"role": "leaf", "fabric": "backend"}),
+        ("be-spine", H5, {"role": "spine", "fabric": "backend"}),
+        ("be-rail", H5, {"role": "leaf", "fabric": "backend"}),
     ]:
         # eda.nokia.com/role = long-form copy of role: the NetBox app (device role) and the GUI topology tiers read it
         # neocloud-upgrade = scope of PipelineDefinition neocloud-upgrade-pipeline (upgrade/, owner 2026-11-09 Q5)
@@ -120,8 +120,8 @@ def main():
         w(f"      platform: {platform}")
         w(f"      labels: {flow(labels)}")
     w("  nodes:")
-    for tmpl, nodes in [("ns-spine", NS_SPINES), ("fe-leaf", FE_LEAVES), ("ew-spine", EW_SPINES),
-                        ("rail-leaf", RAIL_LEAVES)]:
+    for tmpl, nodes in [("fe-spine", FE_SPINES), ("fe-leaf", FE_LEAVES), ("be-spine", BE_SPINES),
+                        ("be-rail", BE_RAILS)]:
         for n in nodes:
             w(f"    - {{ name: {n}, template: {tmpl}, labels: {{ upgrade-group: {upgrade_group(n)} }} }}")
 
@@ -138,12 +138,12 @@ def main():
           f"[ {{ local: {ep(a, ap)}, remote: {ep(b, bp)} }} ] }}")
 
     w("    # frontend ISLs (spine = local)")
-    for si, sp in enumerate(NS_SPINES):
+    for si, sp in enumerate(FE_SPINES):
         for k, leaf in enumerate(FE_LEAVES, 1):
             isl("isl-frontend", sp, k, leaf, 31 + si)
     w("    # backend ISLs (E/W spine = local, the stripe connector)")
-    for si, sp in enumerate(EW_SPINES):
-        for r, leaf in enumerate(RAIL_LEAVES, 1):
+    for si, sp in enumerate(BE_SPINES):
+        for r, leaf in enumerate(BE_RAILS, 1):
             isl("isl-backend", sp, r, leaf, 61 + si)
 
     w("    # frontend hosts: all-active ESI-LAG (two local endpoints)")
@@ -161,8 +161,8 @@ def main():
         for rail, port, nic, tenant in nics:
             labels = {"role": "gpu", "host": h, "rail": str(rail), **({"backend": f"tenant{tenant}"} if tenant else {})}
             w(f"    - {{ name: {h}-gpu{rail}, template: host, labels: {flow(labels)}, endpoints: "
-              f"[ {{ local: {ep(f'rail-leaf-{rail}', port)} }} ] }}")
-            topo_map.append((f"rail-leaf-{rail}", f"ethernet-1-{port}", h, f"eth{nic}"))
+              f"[ {{ local: {ep(f'be-rail-{rail}', port)} }} ] }}")
+            topo_map.append((f"be-rail-{rail}", f"ethernet-1-{port}", h, f"eth{nic}"))
 
     w("  simulation:")
     w("    simNodeTemplates:")

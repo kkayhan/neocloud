@@ -2,7 +2,7 @@
 """neocloud_ops.py - the "NeoCloud Operations" dashboard in the EDA GUI (Dashboards page) for the neocloud lab.
 
 Owner decision 2026-11-16 (Q1 A EDA GUI dashboard, Q2 A one operator view, Q3 A sections capacity + GPU backend +
-tenant isolation + operations, Q4 A start/stop traffic job = traffic/neocloud-traffic.py). Audience: a GPU neocloud.
+tenant isolation + operations, Q4 A start/stop traffic job = traffic.py since 2026-12-07). Audience: a GPU neocloud.
 
 The dashboard is a JSON file in EDA user storage, the same file the Dashboard Designer saves (shared copy, every
 user: /core/user-storage/v2/shared/file?path=designs/neocloud-ops.json). Every tile is an EQL query that EDA runs
@@ -47,8 +47,8 @@ TENANTS = [("tenant1", T1), ("tenant2", T2), ("tenant3", "#7c3aed"), ("tenant4",
            ("tenant6", "#b45309"), ("tenant7", "#4338ca"), ("tenant8", "#4d7c0f"), ("tenant9", "#0e7490"),
            ("tenant10", "#be123c")]
 SERVERS = [f"gpu-server-{s}" for s in range(1, 5)]
-RAILS = [f"rail-leaf-{r}" for r in range(1, 5)]
-SPINES = [f"ew-spine-{s}" for s in range(1, 3)]
+RAILS = [f"be-rail-{r}" for r in range(1, 5)]
+SPINES = [f"be-spine-{s}" for s in range(1, 3)]
 
 
 def uid(*parts):
@@ -130,8 +130,8 @@ def any_of(field, values):
 
 NODE = ".namespace.node.name"
 IFNAME = ".namespace.node.srl.interface.name"
-GPU_PORTS = any_of(IFNAME, [f"ethernet-1/{s}" for s in range(1, 5)])      # rail-leaf-G e1-S = GPU G of server S
-SPINE_PORTS = any_of(IFNAME, [f"ethernet-1/{r}" for r in range(1, 5)])    # ew-spine e1-R = rail-leaf-R
+GPU_PORTS = any_of(IFNAME, [f"ethernet-1/{s}" for s in range(1, 5)])      # be-rail-G e1-S = GPU G of server S
+SPINE_PORTS = any_of(IFNAME, [f"ethernet-1/{r}" for r in range(1, 5)])    # be-spine e1-R = be-rail-R
 
 # ---- transformers (JS bodies over `data`, SandboxJS in the GUI; must return NEW objects) ----------------------
 IFACES = CR + f'interfaces_eda_nokia_com.v1.interface fields [ metadata.labels as "L", status.operationalState as "State" ] where ({IN_NS})'
@@ -151,7 +151,7 @@ def gpu_on(server):
 
 GPU_LINKS = "return data.filter(r => (r.L || {}).role === 'gpu').map(r => ({ State: r.State }));"
 BACKEND_SWITCHES = "return data.filter(r => (r.L || {}).fabric === 'backend').map(r => ({ State: r.State }));"
-BACKEND_ISLS = "return data.filter(r => (r.name || '').startsWith('isl-ew-spine-')).map(r => ({ State: r.State }));"
+BACKEND_ISLS = "return data.filter(r => (r.name || '').startsWith('isl-be-spine-')).map(r => ({ State: r.State }));"
 TENANT_VPCS = "return data.filter(r => r.name !== 'shared-services').map(r => ({ State: r.State }));"
 
 
@@ -208,12 +208,12 @@ def dashboard():
         line("GPU traffic per rail", "GPU ports of each rail leaf, both directions; draws while this page is open",
              SRL + f'interface.traffic-rate fields [ {NODE} as "Key", sum(in-bps) as "In", sum(out-bps) as "Out" ]'
                    f' where ({IN_NS} and {any_of(NODE, RAILS)} and {GPU_PORTS}) sample milliseconds 2000',
-             pivot("rail-leaf-", "Rail")),
+             pivot("be-rail-", "Rail")),
         line("E/W spine load (ECMP spread)", "Rail-facing ports of each E/W spine, both directions: even lines = "
              "traffic spread evenly over the 2 spines",
              SRL + f'interface.traffic-rate fields [ {NODE} as "Key", sum(in-bps) as "In", sum(out-bps) as "Out" ]'
                    f' where ({IN_NS} and {any_of(NODE, SPINES)} and {SPINE_PORTS}) sample milliseconds 2000',
-             pivot("ew-spine-", "Spine")),
+             pivot("be-spine-", "Spine")),
     )
     backend_errors = row("backend-errors",
         table("GPU backend errors and discards", "Rail leaves + E/W spines, ports with any non-zero counter since boot",
@@ -232,9 +232,10 @@ def dashboard():
                     ' ipv4-prefix as "Subnet", count(ipv4-prefix) as "Switches" ]'
                     # active only: each switch also holds a standby EVPN copy of its own subnet (counted 2 per switch until 2026-12-01)
                     f' where ({IN_NS} and active = "true" and .namespace.node.srl.network-instance.name != "mgmt" and '
-                    # tenant N = N.N.N.0/24 (owner 2026-12-01) + the shared subnets 192.168.10/20.0/24 + any default route
+                    # tenant N = N.N.N.0/24 (owner 2026-12-01) + the shared subnet 192.168.20.0/24 (storage
+                    # 192.168.10.0/24 left shared-services 2026-12-07: per-tenant storage) + any default route
                     + any_of("ipv4-prefix", [f"{n}.{n}.{n}.0/24" for n in range(1, 11)]
-                             + ["192.168.10.0/24", "192.168.20.0/24", "0.0.0.0/0"])
+                             + ["192.168.20.0/24", "0.0.0.0/0"])
                     + ') order by [ VRF ascending ]', w=800, h=400),
         count("Configuration drift", "Switch config changed outside EDA (deviations)",
               CR + f'core_eda_nokia_com.v1.deviation fields [ spec.nodeEndpoint as "Switch" ] where ({IN_NS})',

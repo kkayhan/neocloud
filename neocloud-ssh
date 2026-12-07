@@ -8,6 +8,7 @@
 #   neocloud-ssh                          interactive picker
 #   neocloud-ssh NODE                     connect
 #   neocloud-ssh gpu-server-S/gpuG        GPU G's VM inside GPU Server S (its own netns: rail NIC + tenant frontend leg)
+#   neocloud-ssh storage-1/tenantN        tenant N's virtual storage server inside storage-1 (netns: N.N.N.250)
 #   neocloud-ssh -l                       inventory (role, fabric, platform, SR Linux version)
 #   neocloud-ssh --gpus                   the 16 GPUs: tenant (live Interface label), backend + frontend address
 #   neocloud-ssh -c 'CMD' NODE            run CMD, clean output
@@ -15,11 +16,12 @@
 #   neocloud-ssh --fabric frontend|backend -c 'CMD'             switches of one fabric
 #   neocloud-ssh --role spine|leaf -c 'CMD'
 # Examples:
-#   neocloud-ssh -c 'show network-instance default protocols bgp neighbor' ns-spine-1
-#   neocloud-ssh --role leaf -c 'show network-instance tenant1-vrf route-table'   (once tenant1 exists)
+#   neocloud-ssh -c 'show network-instance default protocols bgp neighbor' fe-spine-1
+#   neocloud-ssh --role leaf -c 'show network-instance tenant1-vrf ipv4 route'   (once tenant1 exists; 'route-table' does not exist on srl 26.7.1)
 #   neocloud-ssh --fabric backend -c 'show network-instance default protocols bgp neighbor'
-#   neocloud-ssh -c 'ping -c2 192.168.10.11' gpu-server-1/gpu1     (GPU 11 → storage-1, once GPU 11 is booked)
-# Host network config lives in the sim pod and is lost on a pod restart: re-run `bash hosts.sh <host>`.
+#   neocloud-ssh -c 'ping -c2 1.1.1.250' gpu-server-1/gpu1         (GPU 11 → its tenant1 storage, once GPU 11 is booked)
+# Host network config lives in the sim pod and is lost on a pod restart: python3 traffic.py re-applies it by itself
+# (else `bash hosts.sh <host>`).
 set -euo pipefail
 HERE=$(dirname "$(readlink -f "$0")")
 if [ -z "${KUBECTL:-}" ] || [ "$KUBECTL" = kubectl ]; then KUBECTL="$HERE/.state/kubectl"; [ -x "$KUBECTL" ] || KUBECTL=kubectl; fi
@@ -30,7 +32,7 @@ SR_PASS="${NEOCLOUD_SSH_PASS:-NokiaSrl1!}"
 RELAY=/tmp/neocloud-ssh-relay.sh
 MODE=pick WANT_NODE="" CMD="" GROUP="" GNS=""
 
-usage(){ sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; }
+usage(){ sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; }
 die(){ echo "neocloud-ssh: $*" >&2; exit "${2:-1}"; }
 command -v jq >/dev/null || die "jq is not installed"
 
@@ -48,7 +50,8 @@ while (($#)); do
     *) WANT_NODE="$1"; shift ;;
   esac
 done
-if [[ "$WANT_NODE" =~ ^(gpu-server-[0-9]+)/(gpu[1-9])$ ]]; then WANT_NODE=${BASH_REMATCH[1]}; GNS=${BASH_REMATCH[2]}; fi
+if [[ "$WANT_NODE" =~ ^(gpu-server-[0-9]+)/(gpu[1-9])$ ]] || [[ "$WANT_NODE" =~ ^(storage-1)/(tenant[0-9]+)$ ]]; then
+  WANT_NODE=${BASH_REMATCH[1]}; GNS=${BASH_REMATCH[2]}; fi
 [[ -n "$WANT_NODE" ]] && MODE=exec
 [[ -n "$GROUP" ]] && { MODE=group; [[ -n "$CMD" ]] || die "group mode needs -c 'CMD'"; }
 
@@ -92,7 +95,7 @@ run_one(){  # run_one <node> <kind> <pod> <ip> [interactive]
     local px="ProxyCommand=$KUBECTL -n $CORE_NS exec -i $TB -- bash $RELAY %h %p"
     if [[ -n "${5:-}" ]]; then exec sshpass -p "$SR_PASS" ssh -tt "${SSHO[@]}" -o "$px" "$SR_USER@$4"; fi
     sshpass -p "$SR_PASS" ssh -n "${SSHO[@]}" -o "$px" "$SR_USER@$4" "$CMD" 2>&1 | tr -d '\r'
-  elif [[ -n "$GNS" ]]; then   # GPU VM = netns $GNS inside the server sim
+  elif [[ -n "$GNS" ]]; then   # GPU VM / tenant storage = netns $GNS inside the server / storage sim
     if [[ -n "${5:-}" ]]; then exec "$KUBECTL" -n $CORE_NS exec -it -c "$1" "$3" -- ip netns exec "$GNS" sh -c 'cd /root; PS1="'"$1/$GNS"' # " exec bash --norc 2>/dev/null || exec sh'; fi
     "$KUBECTL" -n $CORE_NS exec -c "$1" "$3" -- ip netns exec "$GNS" sh -c "$CMD" 2>&1 </dev/null
   else
@@ -104,7 +107,7 @@ run_one(){  # run_one <node> <kind> <pod> <ip> [interactive]
 gpus_mode(){  # tenant per GPU = label of its rail Interface; addresses = what hosts.sh configures from it
   local K=$KUBECTL
   eval "$(sed -n '/^gpu_state(){/,/^}/p' "$HERE/hosts.sh")"
-  printf '\n== %s GPUs (tenant = label `backend` of Interface rail-leaf-<G>-ethernet-1-<S>) ==\n' "$NS"
+  printf '\n== %s GPUs (tenant = label `backend` of Interface be-rail-<G>-ethernet-1-<S>) ==\n' "$NS"
   printf '  %-4s %-18s %-10s %-24s %s\n' GPU SIM/NETNS TENANT BACKEND FRONTEND
   gpu_state | awk '{s = $1; sub(/gpu-server-/, "", s)
     fe = ($3 == "-") ? "-" : sprintf("%s.%s.%s.%d", $3, $3, $3, 10 * s + $2)   # tenant N = N.N.N.<GPU number>

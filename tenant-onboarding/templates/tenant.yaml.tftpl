@@ -7,6 +7,9 @@
 # shared-services side (PrefixSet tenant-subnets in leak-shared-import) are pre-configured in the baseline.
 #   vars: tenant (tenantN) · subnet (N.N.N.0/24) · prefix_len (24) · gateway (N.N.N.1/24) · vlan (100+N)
 #         leak (true = reaches shared-services by route leaking; false = island: VN only, no leak objects)
+# VLAN selectors (list = OR): frontend=tenant-trunk = the GPU servers' trunks, frontend=storage = storage-1's trunk ⇒
+# per-tenant storage (owner 2026-12-07 Q1-Q3 A): storage-1 answers on ${subnet} .250 in its own Linux VRF ${tenant}
+# (hosts.sh), no route leaking needed ⇒ island tenants (leak false) reach their storage too.
 %{ if leak ~}
 apiVersion: routingpolicies.eda.nokia.com/v1
 kind: PrefixSet
@@ -54,4 +57,4 @@ spec:
         evpnRouteAdvertisementType: { arpDynamic: true, ndDynamic: true }
         hostRoutePopulate: { dynamic: { populate: true, datapathProgramming: true } }
   vlans:
-    - { name: ${tenant}-vlan${vlan}, spec: { bridgeDomain: ${tenant}-bd, vlanID: "${vlan}", interfaceSelectors: [ "frontend=tenant-trunk" ] } }
+    - { name: ${tenant}-vlan${vlan}, spec: { bridgeDomain: ${tenant}-bd, vlanID: "${vlan}", interfaceSelectors: [ "frontend=tenant-trunk", "frontend=storage" ] } }

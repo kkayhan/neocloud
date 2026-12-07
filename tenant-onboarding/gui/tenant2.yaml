@@ -4,11 +4,13 @@
 #         (router tenant2-vrf on the 4 frontend leaves, bridge domain, anycast gateway 2.2.2.1/24, VLAN 102)
 #   EDIT  4 GPU rail Interfaces: add label backend=tenant2 (= book GPUs 31, 32, 33, 34)
 #   (no shared object: the Backend group tenant2 and the shared-services side of the leaking are pre-configured)
-# Effect: tenant2 reaches the shared services 192.168.10.0/24 + 192.168.20.0/24 (route leaking), never another tenant.
+# Effect: tenant2 reaches storage-1 2.2.2.250 (its own storage, VLAN 102, no leaking)
+# and the shared services 192.168.20.0/24 (route leaking), never another tenant.
 # GUI: create the NEW objects (YAML editor of each resource form, or Basket), edit the EDIT objects in their forms
 # (the full edited object is below, the change is named above each one). Same result by CLI:
 #   kubectl apply -f <this file>   (or edactl apply in the toolbox)
-# Server side: bash hosts.sh gpu-server-3 (or keep bash hosts.sh --follow running) gives the GPU VMs their tenant2 addresses.
+# Server side: bash hosts.sh gpu-server-3 storage-1 (or keep python3 traffic.py start running) gives the GPU VMs their tenant2 addresses
+#   and storage-1 its tenant2 leg.
 # Remove again: revert the transaction(s) in the GUI (Transactions → Revert), or tenant-onboarding/demo-reset.sh.
 # Do not mix with tenants 1-5 in terraform/tenants.auto.tfvars: tenant2 by hand and by Terraform are the same objects.
 apiVersion: routingpolicies.eda.nokia.com/v1
@@ -54,13 +56,13 @@ spec:
         evpnRouteAdvertisementType: { arpDynamic: true, ndDynamic: true }
         hostRoutePopulate: { dynamic: { populate: true, datapathProgramming: true } }
   vlans:
-    - { name: tenant2-vlan102, spec: { bridgeDomain: tenant2-bd, vlanID: "102", interfaceSelectors: [ "frontend=tenant-trunk" ] } }
+    - { name: tenant2-vlan102, spec: { bridgeDomain: tenant2-bd, vlanID: "102", interfaceSelectors: [ "frontend=tenant-trunk", "frontend=storage" ] } }
 ---
-# EDIT Interface rail-leaf-1-ethernet-1-3 (GPU 31 = GPU 1 of GPU Server 3): label backend=tenant2
+# EDIT Interface be-rail-1-ethernet-1-3 (GPU 31 = GPU 1 of GPU Server 3): label backend=tenant2
 apiVersion: interfaces.eda.nokia.com/v1
 kind: Interface
 metadata:
-  name: rail-leaf-1-ethernet-1-3
+  name: be-rail-1-ethernet-1-3
   namespace: neocloud
   labels:
     host: gpu-server-3
@@ -76,13 +78,13 @@ spec:
   - enabled: true
     interface: ethernet-1-3
     lacpPortPriority: 32768
-    node: rail-leaf-1
+    node: be-rail-1
 ---
-# EDIT Interface rail-leaf-2-ethernet-1-3 (GPU 32 = GPU 2 of GPU Server 3): label backend=tenant2
+# EDIT Interface be-rail-2-ethernet-1-3 (GPU 32 = GPU 2 of GPU Server 3): label backend=tenant2
 apiVersion: interfaces.eda.nokia.com/v1
 kind: Interface
 metadata:
-  name: rail-leaf-2-ethernet-1-3
+  name: be-rail-2-ethernet-1-3
   namespace: neocloud
   labels:
     host: gpu-server-3
@@ -98,13 +100,13 @@ spec:
   - enabled: true
     interface: ethernet-1-3
     lacpPortPriority: 32768
-    node: rail-leaf-2
+    node: be-rail-2
 ---
-# EDIT Interface rail-leaf-3-ethernet-1-3 (GPU 33 = GPU 3 of GPU Server 3): label backend=tenant2
+# EDIT Interface be-rail-3-ethernet-1-3 (GPU 33 = GPU 3 of GPU Server 3): label backend=tenant2
 apiVersion: interfaces.eda.nokia.com/v1
 kind: Interface
 metadata:
-  name: rail-leaf-3-ethernet-1-3
+  name: be-rail-3-ethernet-1-3
   namespace: neocloud
   labels:
     host: gpu-server-3
@@ -120,13 +122,13 @@ spec:
   - enabled: true
     interface: ethernet-1-3
     lacpPortPriority: 32768
-    node: rail-leaf-3
+    node: be-rail-3
 ---
-# EDIT Interface rail-leaf-4-ethernet-1-3 (GPU 34 = GPU 4 of GPU Server 3): label backend=tenant2
+# EDIT Interface be-rail-4-ethernet-1-3 (GPU 34 = GPU 4 of GPU Server 3): label backend=tenant2
 apiVersion: interfaces.eda.nokia.com/v1
 kind: Interface
 metadata:
-  name: rail-leaf-4-ethernet-1-3
+  name: be-rail-4-ethernet-1-3
   namespace: neocloud
   labels:
     host: gpu-server-3
@@ -142,4 +144,4 @@ spec:
   - enabled: true
     interface: ethernet-1-3
     lacpPortPriority: 32768
-    node: rail-leaf-4
+    node: be-rail-4

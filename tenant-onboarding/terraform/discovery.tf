@@ -1,5 +1,5 @@
 # ---- discovery: which switch port is GPU <number>? Read from the network itself (LLDP), checked against EDA ---------
-# Owner 2026-12-01 Q6 A + R2-Q6 A (strict, same rule as aifabric 2026-11-18): a GPU's port = the rail-leaf port whose
+# Owner 2026-12-01 Q6 A + R2-Q6 A (strict, same rule as aifabric 2026-11-18): a GPU's port = the be-rail port whose
 # LLDP neighbour announces it (system name gpu-server-S, port ethG ⇒ GPU SG). EDA's labels on that port (host, rail)
 # must name the same GPU, and exactly one port may claim it; otherwise the WHOLE plan is refused (both views printed),
 # so nothing is ever booked on top of a miscabling.
@@ -9,7 +9,7 @@ locals {
   range    = ["1", "2", "3", "4", "5"] # Terraform's tenants (owner R3-Q3 B); 6-10 = the python tool
   auth_hdr = { Authorization = "Bearer ${local.eda_token}" }
   lldp_q = join(" ", [".namespace.node.srl.system.lldp.interface.neighbor fields [system-name, port-id]",
-  "where (.namespace.node.name ~ \"^rail-leaf-\" and .namespace.node.srl.system.lldp.interface.name ~ \"^ethernet-1/[0-9]+$\")"])
+  "where (.namespace.node.name ~ \"^be-rail-\" and .namespace.node.srl.system.lldp.interface.name ~ \"^ethernet-1/[0-9]+$\")"])
 }
 
 data "http" "lldp" {

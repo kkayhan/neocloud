@@ -8,6 +8,10 @@ Q3 A deploy phase dashboard publishes it, destroy removes it. Routing Policies +
 Q1 A + Q2 A; icons Policy / Ipoe = the routingpolicies Manifest's crd.ui.icon, as in the main menu). neocloud-panel.json (next to this script) is published UNCHANGED; after a GUI edit
 of the panel: `pull` (live -> repo), then commit, so the next deploy keeps the edit.
 
+The two dashboards open in a NEW TAB (edaRoute external, path /ui/main/dashboard/shared/<file>), owner 2026-12-07:
+the EDA 26.8.2 GUI keeps the first dashboard when the menu switches directly to another one (Dashboard page loads a
+layout only while it holds none; skill eda-lab "DASHBOARD -> DASHBOARD SWITCH"); a new tab always loads fresh.
+
 Panel facts (EDA 26.8.2 GUI bundle, skill eda-lab "CUSTOM NAVIGATION PANELS"; same machinery as
 scenarios/microseg/dashboards/nav_panel.py): file panels/<name>.json in shared user storage = every user can pick it
 in the menu drop-down (the choice is remembered per browser); item formats copied from a GUI-saved panel.
@@ -29,6 +33,7 @@ OUT = os.path.join(HERE, "neocloud-panel.json")
 PANEL = "NeoCloud"
 STORE_PATH = f"panels/{PANEL}.json"
 KUBECTL = no.eda_auth.kubectl()
+DASH_URL = "/ui/main/dashboard/shared/"   # GUI route of a shared dashboard (opened fresh = always loads)
 
 
 def saved():
@@ -58,6 +63,11 @@ def test():
                                     "jsonpath={.spec.versions[*].name}"], capture_output=True, text=True)
                 good = p.returncode == 0 and v in p.stdout.split()
                 print(f'{"ok  " if good else "FAIL"} {label} -> {nav["targetReference"]}'); ok &= good
+            elif nav["edaRoute"] == "external" and nav["targetReference"].startswith(DASH_URL):
+                f = nav["targetReference"][len(DASH_URL):]     # GUI dashboard in a new tab: check the file exists
+                st, b = no.call("GET", "/core/user-storage/v2/shared/file?path=designs/" + f)
+                good = st == 200 and json.loads(json.loads(b)["file-content"]).get("name") == a.get("uiLabel")
+                print(f'{"ok  " if good else "FAIL"} {label} -> new tab, shared dashboard {f} (HTTP {st})'); ok &= good
             elif nav["edaRoute"] == "external":
                 st, _ = no.http("GET", no.EDA + nav["targetReference"])
                 print(f'{"ok  " if st == 200 else "FAIL"} {label} -> {nav["targetReference"]} (HTTP {st})'); ok &= st == 200

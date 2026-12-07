@@ -1,7 +1,7 @@
 # neocloud — the frontend Fabric CR (owner Q5 A 2026-11-02: eBGP unnumbered IPv6 underlay + eBGP EVPN on the same
 # per-link sessions, same style as the Backend).
 #
-#   frontend   ns-spine-1/2 (spines, ONE shared ASN — spines never peer each other) + leaf-1..4 (leafs), 8 ISLs
+#   frontend   fe-spine-1/2 (spines, ONE shared ASN — spines never peer each other) + fe-leaf-1..4 (leafs), 8 ISLs
 # ONE datacenter since 2026-12-01 (owner: "remove the DC 2 … remove border leaf and border router and internet"): the
 # borderLeafs block, fabricSelectors site=dc2, the DCI link selector and Fabric dc2 are gone (last in git 5f023db).
 # Selector lists = OR, a comma inside one string = AND. `fabric=…` keeps the Backend's switches (also role

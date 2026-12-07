@@ -29,7 +29,7 @@ spec:
       where: '.namespace.name = "neocloud"'
       metricName: { regex: namespace_(.+), replacement: $1 }
 ---
-# Tenant per GPU = the `backend` label (tenant1..tenant10) of each GPU's rail Interface (rail-leaf-<G>-ethernet-1-<S>, role=gpu; no
+# Tenant per GPU = the `backend` label (tenant1..tenant10) of each GPU's rail Interface (be-rail-<G>-ethernet-1-<S>, role=gpu; no
 # label = free). A booking = relabel that Interface ⇒ the dashboard's GPU tile follows within a scrape.
 # resource mode = one series per CR, value 1, the listed CR labels as metric labels (aifabric-tenant pattern).
 apiVersion: prom.eda.nokia.com/v1alpha1

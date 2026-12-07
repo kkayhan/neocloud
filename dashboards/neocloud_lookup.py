@@ -13,7 +13,8 @@ becomes an anchored regex, an empty box leaves the literal text `${IP}` in the r
 tables stay empty until something is typed (instead of dumping every route of every switch).
 
 What a user can type (the value is a regular expression):
-  IP   192.168.10.11 (storage-1) | 3.3.3.23 (GPU 23 of tenant 3) | 3.3.3.0/24 | 192.168.10.* | a GPU's backend
+  IP   192.168.20.10 (shared-service) | 3.3.3.23 (GPU 23 of tenant 3) | 3.3.3.250 (tenant 3's storage) | 3.3.3.0/24 |
+       192.168.20.* | a GPU's backend
        fd00:100:…::2 (neocloud-ssh --gpus lists them) | 100.64.0.1 (BGP peer)
   MAC  06:57:D3:66:44:8C, any case, or a part of it (06:57:d3)
 
@@ -92,7 +93,7 @@ def dashboard():
     )
     rt4 = row("rt4",
         table("IPv4 route tables", "Every switch and VRF that holds the IP or prefix. Origin VRF ≠ VRF = leaked copy "
-              "(route leaking), route type arp-nd = the host's own switch. Also: 192.168.10.* or 3.3.3.0/24",
+              "(route leaking), route type arp-nd = the host's own switch. Also: 192.168.20.* or 3.3.3.0/24",
               routes(RT4, "ipv4-prefix", f"ipv4-prefix ~ {IP_PREFIX}"), w=1200, h=400),
     )
     ip6 = row("ip6",
@@ -161,7 +162,8 @@ def gui_substitute(q, values):
 
 def cases():
     """(filter values, tiles that must return rows; every other filtered tile must return none), from the LIVE lab:
-    storage-1 (always there) + one booked GPU when there is one (since 2026-12-01 the baseline books none)."""
+    shared-service (always there; storage-1 has addresses only per live tenant since 2026-12-07) + one booked GPU when
+    there is one (since 2026-12-01 the baseline books none)."""
     import subprocess
     k = os.environ.get("KUBECTL") or os.path.join(os.path.dirname(HERE), ".state", "kubectl")
     def sim(h, cmd):
@@ -169,10 +171,10 @@ def cases():
                               capture_output=True, text=True).stdout.strip()
     ipv4 = {"IPv4: where is it attached", "IPv4 neighbours (ARP)", "IPv4 route tables"}
     out = [({}, set()),
-           ({"IP": "192.168.10.11"}, ipv4),
-           ({"IP": "192.168.10.0/24"}, {"IPv4 route tables"}),
-           ({"IP": "192.168.10.*"}, ipv4)]
-    mac = sim("storage-1", "cat /sys/class/net/bond0.110/address")       # storage-1's frontend MAC (lower case)
+           ({"IP": "192.168.20.10"}, ipv4),
+           ({"IP": "192.168.20.0/24"}, {"IPv4 route tables"}),
+           ({"IP": "192.168.20.*"}, ipv4)]
+    mac = sim("shared-service", "cat /sys/class/net/bond0.111/address")  # shared-service's frontend MAC (lower case)
     if mac:
         out.append(({"MAC": mac}, {"MAC: where is it learned", "MAC tables (every mac-vrf)", "IPv4 addresses of this MAC (ARP)"}))
     script = (f"K={k}; NS=neocloud; eval \"$(sed -n '/^gpu_state(){{/,/^}}/p' {os.path.dirname(HERE)}/hosts.sh)\"; gpu_state")

@@ -6,16 +6,20 @@
 #   VPC              subnet             VLAN  hosts
 #   tenantN          N.N.N.0/24         100+N GPUs booked by tenantN: N.N.N.<GPU number> (GPU 23 = server 2, GPU 3), gw .1
 #                                             (owner 2026-12-01: VLAN = 100 + tenant ID, subnet N.N.N.0/24)
-#   shared-services  ONE ip-vrf, 2 subnets (owner 2026-11-12: storage = generic shared resource, not per tenant):
-#                    192.168.10.0/24    110   storage-1 .11 · storage-2 .12 (leaf-1/2)
-#                    192.168.20.0/24    111   shared-service .10 (leaf-1/2)
-#                    (was 10.10.10.0/24 + 10.20.20.0/24 until 2026-12-01: tenant 10 = 10.10.10.0/24, owner R3-Q1 A)
+#                                             + storage-1 N.N.N.250 = PER-TENANT STORAGE (owner 2026-12-07 Q1-Q3 A): the
+#                                             tenant VLAN also selects frontend=storage, storage-1 holds one Linux VRF per
+#                                             tenant (hosts.sh) ⇒ no route leaking for storage; island tenants get it too
+#   shared-services  ONE ip-vrf, ONE subnet, reached by route leaking (the "common service" model: DNS, registry,
+#                    shared storage reached by routing …):
+#                    192.168.20.0/24    111   shared-service .10 (fe-leaf-1/2)
+#                    (until 2026-12-07 also storage 192.168.10.0/24 VLAN 110: storage-1 .11 + storage-2 .12; until
+#                    2026-12-01 10.10.10.0/24 + 10.20.20.0/24)
 #   Who reaches what + how the leaking works = manifests/leaking.yaml (Router.spec.routeLeaking below).
 #
 # Each VPC = ONE Router + ONE BridgeDomain + ONE anycast gateway (.1, default MAC) per subnet on every frontend leaf
 # (nodeSelectors fabric=frontend,role=leaf); the frontend Fabric's eBGP EVPN carries them. A VirtualNetwork is only a
 # container (dry-run txn 971).
-# Attachments follow Interface labels (list = OR, comma = AND): frontend=<storage|shared-service> on the host's LAG;
+# Attachments follow Interface labels (list = OR, comma = AND): frontend=shared-service on the host's LAG;
 # GPU servers carry frontend=tenant-trunk (trunk of every tenant VLAN; each GPU VM picks its tenant's VLAN, hosts.sh).
 # IRB settings per eda-lab: learn unsolicited ARP + advertise dynamic ARP/ND + populate dynamic host routes WITH
 # datapath programming (needed by the leaking: host routes leak, not only the subnet); hostRoutePopulate.evpn OFF.
@@ -29,21 +33,12 @@ spec:
     - name: shared-services-vrf
       spec:
         type: EVPNVXLAN
-        description: "VPC shared-services: storage + shared-service subnets in one ip-vrf, reached by every tenant via route leaking"
+        description: "VPC shared-services: common services, reached by every non-island tenant via route leaking"
         nodeSelectors: [ "fabric=frontend,role=leaf" ]
         routeLeaking: { exportPolicy: leak-shared-export, importPolicy: leak-shared-import }
   bridgeDomains:
-    - { name: storage-bd, spec: { type: EVPNVXLAN, description: "shared storage 192.168.10.0/24" } }
     - { name: shared-service-bd, spec: { type: EVPNVXLAN, description: "shared service 192.168.20.0/24" } }
   irbInterfaces:
-    - name: storage-irb
-      spec:
-        router: shared-services-vrf
-        bridgeDomain: storage-bd
-        ipAddresses: [ { ipv4Address: { ipPrefix: 192.168.10.1/24, primary: true, anycast: true } } ]
-        ipv4: { learnUnsolicitedARP: Enabled }
-        evpnRouteAdvertisementType: { arpDynamic: true, ndDynamic: true }
-        hostRoutePopulate: { dynamic: { populate: true, datapathProgramming: true } }
     - name: shared-service-irb
       spec:
         router: shared-services-vrf
@@ -53,5 +48,4 @@ spec:
         evpnRouteAdvertisementType: { arpDynamic: true, ndDynamic: true }
         hostRoutePopulate: { dynamic: { populate: true, datapathProgramming: true } }
   vlans:
-    - { name: storage-vlan110, spec: { bridgeDomain: storage-bd, vlanID: "110", interfaceSelectors: [ "frontend=storage" ] } }
     - { name: shared-service-vlan111, spec: { bridgeDomain: shared-service-bd, vlanID: "111", interfaceSelectors: [ "frontend=shared-service" ] } }

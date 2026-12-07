@@ -6,19 +6,22 @@
 # 1 health    Fabric frontend + Backend + VirtualNetworks Up; every ISL Up; every BGP peer Established; deviations 0
 # Tenancy of a GPU = `backend` label (tenant1..tenant10) of its rail Interface (PER GPU since 2026-11-02, owner); the expected results
 # are derived from the LIVE labels, so the check stays valid after any booking. A GPU = netns gpuG in its server sim.
-# 2 frontend  every endpoint (3 shared hosts + every booked GPU VM's fe-<tenant> leg) -> a SAMPLE of target addresses
-#             (the hosts + the lowest booked GPU per server and tenant; owner Q1 B 2026-11-02: a full mesh overflowed the
-#             node ARP table). One subnet per tenant (owner 2026-11-12): reachable = own VPC, or tenant <-> shared-services
-#             (route leaking, manifests/leaking.yaml); tenant <-> tenant isolated; shared-services = ONE ip-vrf with
-#             storage 192.168.10.0/24 + shared-service 192.168.20.0/24 (routed between them inside the VRF). An island
-#             tenant (its VN router has no routeLeaking) <-> shared-services isolated too. Tenant N = N.N.N.0/24, GPU SG =
-#             N.N.N.SG (owner 2026-12-01); tenants exist only when a tool created them (baseline: none).
+# 2 frontend  every endpoint (shared-service + storage-1's leg per live tenant + every booked GPU VM's fe-<tenant> leg)
+#             -> a SAMPLE of target addresses (the hosts + every tenant's storage + the lowest booked GPU per server and
+#             tenant; owner Q1 B 2026-11-02: a full mesh overflowed the node ARP table). One subnet per tenant (owner
+#             2026-11-12): reachable = own VPC, or tenant <-> shared-services (route leaking, manifests/leaking.yaml);
+#             tenant <-> tenant isolated; an island tenant (its VN router has no routeLeaking) <-> shared-services
+#             isolated too. PER-TENANT STORAGE (owner 2026-12-07 Q1-Q3 A): storage-1 netns tenantN = N.N.N.250 on the
+#             tenant VLAN ⇒ reachable from its own tenant only (islands too), never from another tenant or
+#             shared-service (no default route there). Tenant N = N.N.N.0/24, GPU SG = N.N.N.SG (owner 2026-12-01);
+#             tenants exist only when a tool created them (baseline: none).
 # 3 backend   every booked GPU <-> every other booked GPU, all rails, same server included (EDA /64 ::2, route
 #             fd00:100::/32): same tenant reachable (cross-rail via the E/W spines), other tenant isolated
 #             ⇒ baseline (every GPU free since 2026-12-01) 0 / 0 / 0; free GPUs have no address
 # 4 routing   per live tenant: its VRF holds the shared subnets and shared-services holds its subnet iff it leaks (island:
 #             neither), never another tenant's subnet, no 0/0; one anycast gateway MAC
-# 7 alerts    receiver reachable + a 15 s 30 Mb/s iperf3 burst arrives as a PortTrafficHigh notification (Q9 A)
+# 7 alerts    receiver reachable + a 15 s ping flood shared-service -> its gateway arrives as a PortTrafficHigh
+#             notification (Q9 A)
 # 8 links     CheckInterfaces + CheckDefaultBgpPeers workflows (with selectors) Success, 0 LLDPTopologyMisaligned alarms
 # 9 netbox    PARKED scene (owner 2026-11-16 Q1 C), runs only when deploy.sh --phase netbox put it back; NOT re-verified
 #             since the 2026-12-01 redesign (netbox/new-subnet.sh still names fw-1, which is gone)
@@ -82,28 +85,28 @@ pings(){ local h=$1; shift
 
 # GPU state from EDA: "<server> <gpu> <tenant|-> <prefix|->" (hosts.sh gpu_state = the same join)
 eval "$(sed -n '/^gpu_state(){/,/^}/p' "$HERE/hosts.sh")"
-STATE=$(gpu_state)
+STATE=$(gpu_state) || { ok "GPU bookings (edactl query + Interface labels)" "READ FAILED"; rc=1; }
 
 echo "== 2 frontend VPCs (one subnet per tenant, tenants <-> shared-services by route leaking)"
-# endpoint table: sim netns address vpc (N = tenantN N.N.N.0/24, s = shared-services ip-vrf: storage 192.168.10.0/24 +
-# shared-service 192.168.20.0/24). A booked GPU is an endpoint only when its tenant's VN exists.
-EP="shared-service - 192.168.20.10 s
-storage-1 - 192.168.10.11 s
-storage-2 - 192.168.10.12 s"
+# endpoint table: sim netns address vpc (N = tenantN N.N.N.0/24, s = shared-services ip-vrf: shared-service
+# 192.168.20.0/24). A booked GPU is an endpoint only when its tenant's VN exists; storage-1 has one per live tenant.
+EP="shared-service - 192.168.20.10 s"
+for t in $TENANTS; do EP+=$'\n'"storage-1 tenant$t $t.$t.$t.250 $t"; done
 G=$(awk -v ts=" $TENANTS " 'index(ts, " " $3 " ") {s = $1; sub(/gpu-server-/, "", s); printf "%s gpu%s %s.%s.%s.%d %s\n", $1, $2, $3, $3, $3, 10 * s + $2, $3}' <<<"$STATE")
 [ -n "$G" ] && EP+=$'\n'"$G"
 # expected result of <source vpc> -> <target vpc> (manifests/leaking.yaml): own VPC OK; tenant <-> shared OK when that
-# tenant leaks; tenant <-> tenant never
-expect(){ awk -v sv="$1" -v tip="$3" -v lk=" $LEAKS " '
-  $3 == tip { tv = $4 }
+# tenant leaks; tenant <-> tenant never; storage-1 (source or target) = own tenant only
+expect(){ awk -v sv="$1" -v tip="$3" -v sh="$4" -v lk=" $LEAKS " '
+  $3 == tip { tv = $4; th = $1 }
   END { r = "FAIL"
         if (tv == sv) r = "OK"
+        else if (sh == "storage-1" || th == "storage-1") r = "FAIL"
         else if (sv != "s" && tv == "s" && index(lk, " " sv " ")) r = "OK"
         else if (sv == "s" && tv != "s" && index(lk, " " tv " ")) r = "OK"
         print r }' <<<"$EP"; }
 # targets = SAMPLE: the plain hosts + ONE GPU per (server, tenant) = its lowest booked GPU.
 TG=$(awk '($2 == "-" || !seen[$1 " " $4]++) && !ip[$3]++' <<<"$EP")
-good=0 iso=0 bad=0 want=0
+good=0 iso=0 bad=0 want=0 sgood=0 siso=0
 for h in $(awk '{print $1}' <<<"$EP" | sort -u); do
   lines=()
   while read -r sh sn sip sv; do
@@ -113,14 +116,18 @@ for h in $(awk '{print $1}' <<<"$EP" | sort -u); do
   while read -r n ip res; do
     [ -n "$ip" ] || continue
     read -r sip sv <<<"$(awk -v h=$h -v n=$n '$1==h && $2==n {print $3, $4}' <<<"$EP")"
-    exp=$(expect "$sv" "$sip" "$ip")
+    exp=$(expect "$sv" "$sip" "$ip" "$h")
     [ "$exp" = OK ] && want=$((want+1))
+    if [ "$sv" != s ] && [ "$ip" != "${ip%.250}" ] && [ "$h" != storage-1 ]; then   # a GPU -> a tenant's storage
+      [ "$exp" = OK ] && [ "$res" = OK ] && sgood=$((sgood+1)); [ "$exp" = FAIL ] && [ "$res" = FAIL ] && siso=$((siso+1))
+    fi
     if [ "$exp" = OK ] && [ "$res" = OK ]; then good=$((good+1))
     elif [ "$exp" = FAIL ] && [ "$res" = FAIL ]; then iso=$((iso+1))
     else bad=$((bad+1)); echo "  WRONG: $h/$n ($sv $sip) -> $ip $res (expected $exp)"; fi
   done <<<"$(pings "$h" "${lines[@]}")"
 done
 ok "frontend sample OK / isolated / wrong (baseline see plan)" "$good / $iso / $bad"; [ $bad -eq 0 ] && [ $good -eq $want ] || rc=1
+[ -n "$TENANTS" ] && ok "  of which GPU -> own storage OK / other tenant's storage isolated" "$sgood / $siso"
 
 echo "== 3 backend GPU NICs (same tenant reachable, other tenant isolated)"
 # booked GPU table: server netns address tenant
@@ -155,17 +162,17 @@ echo "== 4 VRF routing (route leaking in the route tables, isolation, no default
 RT='.namespace.node.srl.network-instance.route-table.ipv4-unicast.route fields [route-type, active, preference]'
 # rt <node> <vrf> <prefix>: the ACTIVE route as "<columns 6, NF-2, NF>" of the EQL row, empty when there is none
 rt(){ E query "$RT where (.namespace.node.name = \"$1\" and .namespace.node.srl.network-instance.name = \"$2\" and ipv4-prefix = \"$3\")" | awk 'NR > 1 && NF > 5 && $(NF-1) == "true" {print $6, $(NF-2), $NF; exit}'; }
-# per live tenant, on a GPU leaf (leaf-3: GPU-server trunks) and a shared-host leaf (leaf-1: storage + shared-service);
+# per live tenant, on a GPU leaf (fe-leaf-3: GPU-server trunks) and a shared-host leaf (fe-leaf-1: storage-1 + shared-service);
 # isolation against ONE other live tenant (the next in the list) keeps the query count small with 10 tenants
 CHK=()
 set -- $TENANTS
 for t in $TENANTS; do
   shift; o=${1:-}; [ -n "$o" ] || o=$(awk '{print $1}' <<<"$TENANTS"); [ "$o" = "$t" ] && o=""
   if [[ " $LEAKS " == *" $t "* ]]; then w=present d=leaked; else w=absent d="island: not leaked"; fi
-  CHK+=("leaf-3 tenant$t-vrf 192.168.10.0/24 $w storage ($d)")
-  CHK+=("leaf-1 shared-services-vrf $t.$t.$t.0/24 $w tenant$t ($d)")
-  CHK+=("leaf-3 tenant$t-vrf 0.0.0.0/0 absent default route (no internet)")
-  [ -n "$o" ] && CHK+=("leaf-3 tenant$t-vrf $o.$o.$o.0/24 absent tenant$o subnet (tenant isolation)")
+  CHK+=("fe-leaf-3 tenant$t-vrf 192.168.20.0/24 $w shared-service ($d)")
+  CHK+=("fe-leaf-1 shared-services-vrf $t.$t.$t.0/24 $w tenant$t ($d)")
+  CHK+=("fe-leaf-3 tenant$t-vrf 0.0.0.0/0 absent default route (no internet)")
+  [ -n "$o" ] && CHK+=("fe-leaf-3 tenant$t-vrf $o.$o.$o.0/24 absent tenant$o subnet (tenant isolation)")
 done
 [ ${#CHK[@]} -eq 0 ] && ok "no tenant VRF (baseline)" "-"
 for l in "${CHK[@]}"; do
@@ -174,27 +181,28 @@ for l in "${CHK[@]}"; do
   if [ "$want" = present ]; then [ -n "$r" ] || rc=1; else [ -z "$r" ] || rc=1; fi
 done
 # every gateway .1 = the ONE anycast MAC 00:00:5e:00:01:01 (EDA default, same on all 4 leaves)
-gm=$($K -n eda-system exec deploy/cx-${NS}--storage-1-sim -c storage-1 -- sh -c "ping -c 1 -W 1 -q 192.168.10.1 >/dev/null 2>&1; ip neigh show 192.168.10.1 | awk '{print \$5}'" 2>/dev/null)
-ok "storage-1 gateway 192.168.10.1 MAC (want the anycast MAC)" "${gm:-no-arp}"; [ "$gm" = 00:00:5e:00:01:01 ] || rc=1
+gm=$($K -n eda-system exec deploy/cx-${NS}--shared-service-sim -c shared-service -- sh -c "ping -c 1 -W 1 -q 192.168.20.1 >/dev/null 2>&1; ip neigh show 192.168.20.1 | awk '{print \$5}'" 2>/dev/null)
+ok "shared-service gateway 192.168.20.1 MAC (want the anycast MAC)" "${gm:-no-arp}"; [ "$gm" = 00:00:5e:00:01:01 ] || rc=1
 
 if [[ " ${VERIFY_SKIP:-} " == *" 7 "* ]]; then echo "== 7 skipped (VERIFY_SKIP)"; else
 echo "== 7 monitoring + alerting (Threshold port-traffic-high -> notifier lab-alarms -> alert-sink)"
-# active test: 15 s of 30 Mb/s storage-1 -> storage-2 (both on leaf-1/2 since 2026-12-01: the egress port to storage-2
-# still sends 30 Mb/s ⇒ major) must reach the receiver as a PortTrafficHigh alert
+# active test: 15 s ping flood (1400 B) shared-service -> its anycast gateway 192.168.20.1: the leaf answers out of its
+# e1-3 at ≈2.5 Mb/s (MEASURED 2026-12-07, fe-leaf-2 out-bps 2.55 M) ⇒ PortTrafficHigh warning (≥1 Mb/s) must reach the
+# receiver. WHY a flood to the gateway: since 2026-12-07 (per-tenant storage, storage-2 removed) the baseline has ONE
+# addressed fabric host (until then: iperf3 30 Mb/s storage-1 -> storage-2 ⇒ 4 major alarms)
 SINK(){ $K -n eda-system exec deploy/eda-toolbox -- curl -s -m 5 http://alert-sink.neocloud.svc:8080/alerts 2>/dev/null; }
 n0=$(SINK | python3 -c 'import sys,json; print(sum("PortTrafficHigh" in str(r["message"]) for r in json.load(sys.stdin)))' 2>/dev/null)
 if [ -z "$n0" ]; then ok "alert receiver reachable from EDA" "NO"; rc=1
 else
   ok "alert receiver reachable from EDA" "yes ($n0 PortTrafficHigh alerts so far)"
-  $K -n eda-system exec deploy/cx-${NS}--storage-2-sim -c storage-2 -- sh -c 'pgrep -x iperf3 >/dev/null || iperf3 -s -D' 2>/dev/null
   # NEW raise after the burst started (received >= t0, not a CLEAR). WHY not "count went up": the sink keeps only its
-  # last 200 alerts; after heavy traffic (traffic/neocloud-traffic.py) it is full and the count stays flat (2026-11-16)
+  # last 200 alerts; after heavy traffic (traffic.py) it is full and the count stays flat (2026-11-16)
   t0=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-  $K -n eda-system exec deploy/cx-${NS}--storage-1-sim -c storage-1 -- iperf3 -c 192.168.10.12 -t 15 -b 30M >/dev/null 2>&1 &
+  $K -n eda-system exec deploy/cx-${NS}--shared-service-sim -c shared-service -- ping -f -s 1400 -w 15 -q 192.168.20.1 >/dev/null 2>&1 &
   got=no; for _ in $(seq 1 12); do sleep 5
     n=$(SINK | python3 -c 'import sys,json; print(sum(r["received"] >= sys.argv[1] and "PortTrafficHigh" in str(r["message"]) and "CLEAR" not in str(r["message"].get("title", "")) for r in json.load(sys.stdin)))' "$t0" 2>/dev/null)
     [ "${n:-0}" -gt 0 ] && { got=yes; break; }; done; wait
-  ok "30 Mb/s burst -> PortTrafficHigh alert delivered" "$got"; [ $got = yes ] || rc=1
+  ok "15 s ping flood -> PortTrafficHigh alert delivered" "$got"; [ $got = yes ] || rc=1
 fi
 fi
 
@@ -202,7 +210,7 @@ echo "== 8 link validation (EDA check workflows + LLDP vs topology)"
 # CheckInterfaces + CheckDefaultBgpPeers WITH selectors (empty spec = checks nothing and still says Success; IslPing
 # says Success even with an ISL cut on this IPv6-unnumbered underlay: both measured 2026-11-09 ⇒ not used here).
 # Counter sub-check DiscardedPackets left out: it fails a node whenever ANY port's discard counter moves during its
-# 30 s window: on a healthy lab 3 of 5 runs failed on sporadic discards (rail-leaf GPU ports, border-router-2 e1-4)
+# 30 s window: on a healthy lab 3 of 5 runs failed on sporadic discards (be-rail GPU ports, border-router-2 e1-4)
 # although a quiet 5-min window showed 0 discards on all 956 ports; source NOT pinned (measured 2026-11-09, plan.md § PHASE 5).
 SEL='[ "fabric=frontend", "fabric=backend" ]'
 ts=$(date +%s)

@@ -137,7 +137,7 @@ if st=="Up" or (st=="Degraded" and oth==0 and s.get("numSubinterfacesOperDown")=
 print(st); sys.exit(1)' "$1" >/dev/null; }
 
 phase_vpcs(){
-  log "PHASE vpcs — leaking.yaml (shared side of the route leaking, pre-configured for tenants 1-10) + VirtualNetwork shared-services (storage 192.168.10.0/24 + shared-service 192.168.20.0/24) on the 4 frontend leaves; NO tenant VPC (created on demand by tenant-onboarding/terraform + python)"
+  log "PHASE vpcs — leaking.yaml (shared side of the route leaking, pre-configured for tenants 1-10) + VirtualNetwork shared-services (shared-service 192.168.20.0/24; storage is per tenant on the tenant VLANs) on the 4 frontend leaves; NO tenant VPC (created on demand by tenant-onboarding/terraform + python)"
   # leaking.yaml FIRST: every leak PrefixSet/Policy (vpcs.yaml references them; owner redesign 2026-11-12)
   $K apply -f "$M/leaking.yaml" -f "$M/vpcs.yaml" || return 1
   local vn rc=0

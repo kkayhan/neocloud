@@ -1,15 +1,15 @@
 # neocloud — GPU backend = ONE aifabrics Backend (owner: "for backend fabric we use backend CR").
-#   stripe gpu-backend-leaves (owner rename 2026-11-10; was rails)   rail-leaf-1..4 (one stripe = the 4 rails of the 4 GPU
+#   stripe gpu-backend-leaves (owner rename 2026-11-10; was rails)   be-rail-1..4 (one stripe = the 4 rails of the 4 GPU
 #                      servers; 2 E/W spines + 4 rail leaves since 2026-12-01, owner: "make gpu backend 2 spine 4 leaf";
 #                      was 4 + 8 with 8 GPUs per server)
-#   stripeConnector    ew-spine-1/2 over the 8 backend ISLs (TopoLinks role=interSwitch,fabric=backend;
+#   stripeConnector    be-spine-1/2 over the 8 backend ISLs (TopoLinks role=interSwitch,fabric=backend;
 #                      spine = local end, else the txn fails — aifabric)
 #   overlay EVPN       owner Q6 B: one EVPN-VXLAN ip-vrf per tenant, no DLB (the CRD has no off value ⇒ the
 #                      dynamicLoadBalancing block is simply left out). Cost (aifabric, measured): ISL ip-mtu =
 #                      ipMTU + 36 = 4236 ⇒ cross-rail IP packets of 4187-4200 B dropped; RoCEv2 4096 fits.
 #   tenants            PER GPU (owner 2026-11-02 "multitenancy at GPU/NIC level similar to aifabric ... use labels";
 #                      was per server, Q8 B): gpuIsolationGroups = Interface label backend=tenantN on each GPU's rail NIC
-#                      (role=gpu, Interface rail-leaf-<G>-ethernet-1-<S> = GPU G of gpu-server-S); no backend label = free
+#                      (role=gpu, Interface be-rail-<G>-ethernet-1-<S> = GPU G of gpu-server-S); no backend label = free
 #                      GPU, parked port (owner R3 A). PRE-CONFIGURED tenant1..tenant10 (owner 2026-12-01: "pre-configure
 #                      tenant1 to tenant 10 in ai backend and their labels, so as soon as we assign a label to the interface
 #                      tenant is configured"; until then tenant2's group was added by its onboarding) ⇒ booking a GPU for any
@@ -17,7 +17,7 @@
 #                      changed); the tenant's backend ip-vrf appears with its first labelled GPU. Baseline (gen-topology.py
 #                      BASELINE, owner 2026-12-01 Q1): servers 1 + 2 = tenant1 (8 GPUs), 3 + 4 free = 8 free GPUs. Booking =
 #                      relabel the Interface (the Backend re-evaluates live), then hosts.sh moves the GPU's host side (or
-#                      hosts.sh --follow does it). Frontend (VPC, VLAN 100+N, N.N.N.0/24) = created per tenant by the tools
+#                      traffic.py does it). Frontend (VPC, VLAN 100+N, N.N.N.0/24) = created per tenant by the tools
 #                      (tenant-onboarding/terraform 1-5, python 6-10); a GPU of a tenant without VPC = backend only.
 #   addressing         EDAManagedIPv6: one /64 per rail port, leaf ::1, host NIC ::2 (hosts.sh reads them from EDA).
 apiVersion: aifabrics.eda.nokia.com/v1

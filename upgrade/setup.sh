@@ -8,7 +8,7 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"; . "$HERE/lib/connect.sh"; nc_resolve; K="$KUBECTL"; NS=neocloud
 # = gen-topology.py upgrade_group: tranche a = rails 1-2 (first half of the 4) + odd switches, b = the rest
-grp(){ local n="$1" num="${1##*-}"; case "$n" in rail-leaf-*) [ "$num" -le 2 ] && echo a || echo b ;; *) [ $((num % 2)) = 1 ] && echo a || echo b ;; esac; }
+grp(){ local n="$1" num="${1##*-}"; case "$n" in be-rail-*) [ "$num" -le 2 ] && echo a || echo b ;; *) [ $((num % 2)) = 1 ] && echo a || echo b ;; esac; }
 for n in $($K -n $NS get toponodes -o jsonpath='{.items[*].metadata.name}'); do
   $K -n $NS label toponode "$n" neocloud-upgrade=true upgrade-group="$(grp "$n")" --overwrite >/dev/null
 done

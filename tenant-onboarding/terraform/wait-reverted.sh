@@ -5,7 +5,7 @@
 #   wait-reverted.sh network <tenant>          done when VirtualNetwork <tenant> and PrefixSet <tenant>-subnet are gone
 #                                              (since 2026-12-01: tenants.tf removes a tenant with a delete transaction)
 #   wait-reverted.sh gpu <interface> <server>  done when the GPU rail Interface has no backend label; then hosts.sh parks
-#                                              that GPU's pod on <server> (not used since 2026-12-01: hosts.sh --follow)
+#                                              that GPU's pod on <server> (not used since 2026-12-01: the follower, traffic.py since 2026-12-07)
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$HERE/../../lib/connect.sh"; nc_resolve

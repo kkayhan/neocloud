@@ -2,8 +2,10 @@
 
 Owner decisions 2026-12-01 (plan.md § STATUS GPU TENANCY BY FILE):
   tenant N (1..10)  VLAN 100+N · subnet N.N.N.0/24 · gateway N.N.N.1 · GPU address N.N.N.<GPU number>
-  GPU number SG     server S (1..4), GPU G (1..4) = its own NIC ethG, cabled to rail-leaf-G port ethernet-1/S
-                    ⇒ EDA Interface rail-leaf-G-ethernet-1-S (labels role=gpu, host=gpu-server-S, rail=G)
+                    · storage N.N.N.250 = storage-1, netns tenantN (per-tenant storage, owner 2026-12-07 Q1-Q3 A:
+                    the tenant VLAN reaches storage-1's trunk, no route leaking, island tenants too)
+  GPU number SG     server S (1..4), GPU G (1..4) = its own NIC ethG, cabled to be-rail-G port ethernet-1/S
+                    ⇒ EDA Interface be-rail-G-ethernet-1-S (labels role=gpu, host=gpu-server-S, rail=G)
   booking           label backend=tenantN on that Interface (Backend groups tenant1..10 pre-configured)
   tenant objects    templates/tenant.yaml.tftpl (the same file Terraform renders): VirtualNetwork tenantN (+ PrefixSet
                     tenantN-subnet + Policies leak-tenantN-export/-import when it reaches shared-services)
@@ -20,17 +22,19 @@ TENANT_IDS = range(1, 11)
 SERVERS = range(1, 5)
 RAILS = range(1, 5)
 GPUS = [10 * s + g for s in SERVERS for g in RAILS]          # 11..14, 21..24, 31..34, 41..44
-SHARED = {"storage-1": "192.168.10.11", "storage-2": "192.168.10.12", "shared-service": "192.168.20.10"}
-SHARED_SUBNETS = ["192.168.10.0/24", "192.168.20.0/24"]
+SHARED = {"shared-service": "192.168.20.10"}           # reached by route leaking (storage left it 2026-12-07)
+SHARED_SUBNETS = ["192.168.20.0/24"]
+STORAGE_HOST = "storage-1"                              # per-tenant storage: N.N.N.250 in its netns tenantN
 
 
 def vlan(n): return 100 + n
 def subnet(n): return f"{n}.{n}.{n}.0/24"
 def gateway(n): return f"{n}.{n}.{n}.1/24"
 def gpu_ip(n, gpu): return f"{n}.{n}.{n}.{gpu}"
+def storage_ip(n): return f"{n}.{n}.{n}.250"
 def gpu_server(gpu): return gpu // 10
 def gpu_rail(gpu): return gpu % 10
-def gpu_interface(gpu): return f"rail-leaf-{gpu_rail(gpu)}-ethernet-1-{gpu_server(gpu)}"
+def gpu_interface(gpu): return f"be-rail-{gpu_rail(gpu)}-ethernet-1-{gpu_server(gpu)}"
 def gpu_of(server, rail): return 10 * int(server) + int(rail)
 
 
