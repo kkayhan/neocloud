@@ -88,7 +88,7 @@ tenants:
 ```
 
 Then `python3 tenants.py apply` prints every CR it is about to push to EDA's REST API, exactly as it goes into the
-request, and after a yes commits them as **one** EDA transaction, all or nothing, as user **orchestrator**. Answer no
+request (deletes of objects that do not exist are sent but only counted), and after a yes commits them as **one** EDA transaction, all or nothing, as user **orchestrator**. Answer no
 to just look at the CRs. The script works out no difference with what exists: it pushes every tenant in the file as a
 create-or-update (`replace`), a delete for every tenant 6-10 that is not in the file, and the `backend=tenantN` label
 of every listed GPU; EDA works out what really changes (identical objects change no switch, deleting a missing object

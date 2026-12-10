@@ -19,8 +19,9 @@ How: the script computes no difference with live; it pushes the whole desired st
     of every object it can own. Identical replace = no switch change, delete of an absent object = no-op (measured
     2026-12-01, dry runs 2902-2904; real commits 3078/3082).
   - every listed GPU = JSON-patch `add` of label backend=tenantN on its port, sent every time (same value = no change).
-  - the only live read: which port is which GPU (LLDP), who holds a GPU now (Terraform's GPUs are refused), and which
+  - the only live reads: which port is which GPU (LLDP), who holds a GPU now (Terraform's GPUs are refused), and which
     ports to release (a JSON-patch `remove` of an absent label would fail the whole transaction).
+  - display only: deletes of objects that do not exist are sent but not printed, just counted (owner 2026-12-10).
 Label patches carry a JSON-patch `test` of the port's labels as read (compare-and-swap: a concurrent change makes EDA
 refuse the transaction, eda-terraform skill). One transaction = all or nothing: if EDA rejects any item, nothing
 changes. EDA user `orchestrator` (deploy.sh phase users), so its transactions show apart from Terraform's (`terraform`)
@@ -188,6 +189,12 @@ def patch_item(port, labels, op):
         "patchOps": [{"op": "test", "path": "/metadata/labels", "value": labels}, op]}}}
 
 
+def existing():
+    """(kind, name) of every tenant 6-10 object that exists in EDA now (display only: which deletes to print)"""
+    mine = {i for t in RANGE for i in T.tenant_object_ids(t)}
+    return {(k, n) for k in {k for k, _ in mine} for n in items(k) if (k, n) in mine}
+
+
 def build(want, leak, gpus):
     """-> (items, refusals); items = [(one-line title, transaction item)]. Whole desired state, no diff (module text)."""
     refuse = []
@@ -206,7 +213,7 @@ def build(want, leak, gpus):
         keep = {(o["kind"], o["metadata"]["name"]) for o in mine}
         out += [(f"replace {o['kind']} {o['metadata']['name']}", {"type": {"replace": {"value": o}}}) for o in mine]
         why = "island: no route leaking" if mine else f"tenant{t} not in the file"
-        out += [(f"delete {k} {n}  ({why}; nothing happens if it does not exist)", delete_item(k, n))
+        out += [(f"delete {k} {n}  ({why})", delete_item(k, n))
                 for k, n in T.tenant_object_ids(t) if (k, n) not in keep]
     for g in T.GPUS:                                        # GPU labels
         gi, t = gpus[g], want.get(g)
@@ -220,11 +227,16 @@ def build(want, leak, gpus):
     return out, []
 
 
-def print_items(out):
-    """every item exactly as it goes into the transaction body, as YAML"""
-    print(f"# {len(out)} items, ONE transaction: POST {URL}/core/transaction/v2 as user {USER}")
-    for i, (title, item) in enumerate(out, 1):
-        print(f"---\n# [{i}/{len(out)}] {title}")
+def print_items(out, live):
+    """every item as it goes into the transaction body, as YAML; deletes of objects not in `live` are only counted"""
+    def noop(item):
+        d = item["type"].get("delete")
+        return d is not None and (d["gvk"]["kind"], d["name"]) not in live
+    hidden = sum(noop(i) for _, i in out)
+    print(f"# {len(out)} items, ONE transaction: POST {URL}/core/transaction/v2 as user {USER}"
+          + (f" ({hidden} deletes of objects that do not exist are sent but not shown)" if hidden else ""))
+    for title, item in [x for x in out if not noop(x[1])]:
+        print(f"---\n# {title}")
         op, body = next(iter(item["type"].items()))
         if op == "replace":
             print(yaml.safe_dump(body["value"], sort_keys=False, width=120).rstrip())
@@ -270,7 +282,7 @@ def apply(path, yes):
     out, refuse = build(want, leak, discover())
     if refuse:
         sys.exit("refused, nothing changed (fix the cabling / topology or the file first):\n  " + "\n  ".join(refuse))
-    print_items(out)
+    print_items(out, existing())
     if not yes and input(f"---\npush these {len(out)} items to EDA? [y/N] ").strip().lower() not in ("y", "yes"):
         print("not pushed, nothing changed")
         return 1
