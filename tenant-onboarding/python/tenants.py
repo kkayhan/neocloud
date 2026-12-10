@@ -2,9 +2,8 @@
 """neocloud — GPU tenancy by file, python + EDA REST API side (owner 2026-12-01): makes EDA match tenants.yaml.
 
   python3 tenants.py show                       every GPU: number, switch port (LLDP), EDA labels agree, tenant
-  python3 tenants.py plan  [tenants.yaml]       EDA dry run of the file (nothing is committed)
   python3 tenants.py apply [tenants.yaml] [--yes]
-                                                dry run, then ONE EDA transaction (all or nothing) after a yes
+                                                prints every CR it will push, then ONE EDA transaction after a yes
 
 Declarative (owner Q7/Q10, 2026-12-01): the file is the desired state of tenants 6-10 (owner R3-Q3 B: Terraform owns
 1-5, ../terraform/tenants.auto.tfvars). A tenant in the file = its VPC exists (also with gpus: []) and exactly its listed
@@ -14,15 +13,18 @@ Rules (lib/tenants.py): tenant N = VLAN 100+N, subnet N.N.N.0/24 (gateway .1), G
 GPU Server S. Its switch port is found by LLDP (be-rail port whose neighbour announces gpu-server-S / ethG) and must
 agree with EDA's port labels (host, rail): any disagreement refuses the WHOLE change, both views printed (owner R2-Q6 A,
 strict, as aifabric 2026-11-18).
-How: tenant NETWORKS are sent blind, no comparison with live (owner Q2 B 2026-12-07: "i don't need script telling me
-what will change"): every tenant in the file = `replace` of its objects, every tenant 6-10 not in the file = `delete` of
-every object it can own. EDA makes that idempotent (measured 2026-12-01, dry runs 2902-2904): `replace` = create-or-
-update, identical = no switch change; `delete` of an absent object = no-op. EDA's dry run says what really changes.
-GPU LABELS are still compared with live: the file names GPUs, EDA knows ports (LLDP), Terraform's GPUs must be refused,
-and a JSON-patch `remove` of an absent label fails the whole transaction.
+How: the script computes no difference with live; it pushes the whole desired state and EDA works out the delta
+(owner 2026-12-07 Q2 B + 2026-12-10: "as simple as possible, rely on EDA"):
+  - every tenant in the file = `replace` (create-or-update) of its objects; every tenant 6-10 not in the file = `delete`
+    of every object it can own. Identical replace = no switch change, delete of an absent object = no-op (measured
+    2026-12-01, dry runs 2902-2904; real commits 3078/3082).
+  - every listed GPU = JSON-patch `add` of label backend=tenantN on its port, sent every time (same value = no change).
+  - the only live read: which port is which GPU (LLDP), who holds a GPU now (Terraform's GPUs are refused), and which
+    ports to release (a JSON-patch `remove` of an absent label would fail the whole transaction).
 Label patches carry a JSON-patch `test` of the port's labels as read (compare-and-swap: a concurrent change makes EDA
-refuse the transaction, eda-terraform skill). EDA user `orchestrator` (deploy.sh phase users), so its transactions
-show apart from Terraform's (`terraform`) and a human's.
+refuse the transaction, eda-terraform skill). One transaction = all or nothing: if EDA rejects any item, nothing
+changes. EDA user `orchestrator` (deploy.sh phase users), so its transactions show apart from Terraform's (`terraform`)
+and a human's.
 Server side: the tool only talks to EDA; the GPU VMs follow by `python3 ../../traffic.py start` (owner R2-Q5 A).
 """
 import argparse
@@ -179,9 +181,16 @@ def delete_item(kind, name):
                                 "name": name, "namespace": T.NS}}}
 
 
+def patch_item(port, labels, op):
+    return {"type": {"patch": {
+        "target": {"gvk": {"group": GVK["Interface"][0], "version": GVK["Interface"][1], "kind": "Interface"},
+                   "name": port, "namespace": T.NS},
+        "patchOps": [{"op": "test", "path": "/metadata/labels", "value": labels}, op]}}}
+
+
 def build(want, leak, gpus):
-    """-> (crs, lines, refusals). Networks blind (see the module text), GPU labels from the live labels."""
-    crs, lines, refuse = [], [], []
+    """-> (items, refusals); items = [(one-line title, transaction item)]. Whole desired state, no diff (module text)."""
+    refuse = []
     for g, t in sorted(want.items()):
         gi = gpus[g]
         if not gi["port"]:
@@ -190,36 +199,37 @@ def build(want, leak, gpus):
         elif gi["tenant"] and not (gi["tenant"][6:].isdigit() and int(gi["tenant"][6:]) in RANGE):
             refuse.append(f"GPU {g} is booked by {gi['tenant']} (Terraform's range 1-5)")
     if refuse:
-        return [], [], refuse
-    absent = []
+        return [], refuse
+    out = []
     for t in RANGE:                                         # tenant networks: replace what the file wants, delete the rest
         mine = T.tenant_objects(t, leak[t]) if t in leak else []
         keep = {(o["kind"], o["metadata"]["name"]) for o in mine}
-        crs += [{"type": {"replace": {"value": o}}} for o in mine]
-        crs += [delete_item(k, n) for k, n in T.tenant_object_ids(t) if (k, n) not in keep]
-        if mine:
-            lines.append(f"tenant{t}: replace its network{'' if leak[t] else ' (island: leak objects deleted)'}")
-        else:
-            absent.append(f"tenant{t}")
-    if absent:
-        lines.append(f"{', '.join(absent)}: not in the file, deleted (no-op where they do not exist)")
+        out += [(f"replace {o['kind']} {o['metadata']['name']}", {"type": {"replace": {"value": o}}}) for o in mine]
+        why = "island: no route leaking" if mine else f"tenant{t} not in the file"
+        out += [(f"delete {k} {n}  ({why}; nothing happens if it does not exist)", delete_item(k, n))
+                for k, n in T.tenant_object_ids(t) if (k, n) not in keep]
     for g in T.GPUS:                                        # GPU labels
         gi, t = gpus[g], want.get(g)
-        target = f"tenant{t}" if t else None
-        mine_now = gi["tenant"][6:].isdigit() and int(gi["tenant"][6:]) in RANGE if gi["tenant"] else False
-        if target and gi["tenant"] != target:
-            op = {"op": "add", "path": "/metadata/labels/backend", "value": target}
-            lines.append(f"GPU {g} ({gi['port']}): book for {target}" + (f" (was {gi['tenant']})" if gi["tenant"] else ""))
-        elif not target and mine_now and gi["port"]:
-            op = {"op": "remove", "path": "/metadata/labels/backend"}
-            lines.append(f"GPU {g} ({gi['port']}): release (was {gi['tenant']})")
-        else:
-            continue
-        crs.append({"type": {"patch": {
-            "target": {"gvk": {"group": GVK["Interface"][0], "version": GVK["Interface"][1], "kind": "Interface"},
-                       "name": gi["port"], "namespace": T.NS},
-            "patchOps": [{"op": "test", "path": "/metadata/labels", "value": gi["labels"]}, op]}}})
-    return crs, lines, []
+        if t:
+            out.append((f"patch Interface {gi['port']}  (GPU {g}: label backend=tenant{t})",
+                        patch_item(gi["port"], gi["labels"],
+                                   {"op": "add", "path": "/metadata/labels/backend", "value": f"tenant{t}"})))
+        elif gi["port"] and gi["tenant"][6:].isdigit() and int(gi["tenant"][6:]) in RANGE:
+            out.append((f"patch Interface {gi['port']}  (GPU {g}: release, now {gi['tenant']})",
+                        patch_item(gi["port"], gi["labels"], {"op": "remove", "path": "/metadata/labels/backend"})))
+    return out, []
+
+
+def print_items(out):
+    """every item exactly as it goes into the transaction body, as YAML"""
+    print(f"# {len(out)} items, ONE transaction: POST {URL}/core/transaction/v2 as user {USER}")
+    for i, (title, item) in enumerate(out, 1):
+        print(f"---\n# [{i}/{len(out)}] {title}")
+        op, body = next(iter(item["type"].items()))
+        if op == "replace":
+            print(yaml.safe_dump(body["value"], sort_keys=False, width=120).rstrip())
+        elif op == "patch":
+            print(yaml.safe_dump({"patchOps": body["patchOps"]}, sort_keys=False, width=120).rstrip())
 
 
 # ---------------------------------------------------------------------------- commands
@@ -255,40 +265,33 @@ def show():
               + " · ".join(f"tenant{n} {T.storage_ip(n)}" for n in ts))
 
 
-def plan_or_apply(path, apply, yes):
+def apply(path, yes):
     want, leak = load(path)
-    crs, lines, refuse = build(want, leak, discover())
+    out, refuse = build(want, leak, discover())
     if refuse:
         sys.exit("refused, nothing changed (fix the cabling / topology or the file first):\n  " + "\n  ".join(refuse))
-    print(f"sending {len(crs)} items, one transaction:\n  " + "\n  ".join(lines))
-    desc = f"tenants.yaml: tenants 6-10 as in the file (python)"
-    tid, ok, nodes, errs = transaction(crs, "DRY RUN " + desc, True)
-    print(f"EDA dry run: transaction {tid} {'OK' if ok else 'FAILED'}, switches that would change: "
-          f"{len(nodes)}" + (f" ({', '.join(nodes)})" if nodes else " (EDA already matches the file)"))
-    if not ok:
-        sys.exit("dry run failed, nothing committed:\n  " + "\n  ".join(errs[:10]))
-    if not apply:
-        return 0
-    if not yes and input("apply? [y/N] ").strip().lower() not in ("y", "yes"):
-        print("not applied")
+    print_items(out)
+    if not yes and input(f"---\npush these {len(out)} items to EDA? [y/N] ").strip().lower() not in ("y", "yes"):
+        print("not pushed, nothing changed")
         return 1
-    tid, ok, nodes, errs = transaction(crs, desc, False)
+    tid, ok, nodes, errs = transaction([i for _, i in out], "tenants.yaml: tenants 6-10 as in the file (python)", False)
     if not ok:
         sys.exit(f"transaction {tid} FAILED, EDA changed nothing:\n  " + "\n  ".join(errs[:10]))
-    print(f"applied: transaction {tid}, {len(nodes)} switch(es) changed. GPU VMs follow via traffic.py (python3 traffic.py start).")
+    print(f"applied: transaction {tid}, switches changed: {len(nodes)}" + (f" ({', '.join(nodes)})" if nodes else
+          " (EDA already matched the file)") + ". GPU VMs follow via traffic.py (python3 traffic.py start).")
     return 0
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("action", choices=["show", "plan", "apply"])
+    ap.add_argument("action", choices=["show", "apply"])
     ap.add_argument("file", nargs="?", default=os.path.join(HERE, "tenants.yaml"))
     ap.add_argument("--yes", action="store_true", help="apply without asking")
     a = ap.parse_args()
     login()
     if a.action == "show":
         return show()
-    return plan_or_apply(a.file, a.action == "apply", a.yes)
+    return apply(a.file, a.yes)
 
 
 if __name__ == "__main__":

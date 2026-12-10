@@ -87,12 +87,13 @@ tenants:
   7: { gpus: [43], shared_services: false }
 ```
 
-Then `python3 tenants.py plan` runs an EDA dry run of the file (nothing changes), and `python3 tenants.py apply`
-does the same and, after a yes, commits everything as **one** EDA transaction, all or nothing, as user
-**orchestrator**. The tool does not compare the tenant networks with what exists: it sends every tenant in the file
-as a create-or-update (`replace`) and a delete for every tenant 6-10 that is not in the file, and EDA works out what
-really changes (identical objects change no switch, deleting a missing object does nothing). Only the GPU labels are
-read first: the file names GPUs, EDA knows switch ports. Run it again and EDA's dry run reports 0 switches to change.
+Then `python3 tenants.py apply` prints every CR it is about to push to EDA's REST API, exactly as it goes into the
+request, and after a yes commits them as **one** EDA transaction, all or nothing, as user **orchestrator**. Answer no
+to just look at the CRs. The script works out no difference with what exists: it pushes every tenant in the file as a
+create-or-update (`replace`), a delete for every tenant 6-10 that is not in the file, and the `backend=tenantN` label
+of every listed GPU; EDA works out what really changes (identical objects change no switch, deleting a missing object
+does nothing). The script reads only which switch port is which GPU (LLDP), who holds a GPU now (Terraform's GPUs are
+refused), and which GPUs to release. Run it again and the transaction changes 0 switches.
 
 ## By hand in the GUI (tenant2)
 

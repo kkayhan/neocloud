@@ -1,6 +1,5 @@
 # neocloud — the python tool's GPU tenancy (tenants 6-10). Edit, then:
-#   python3 tenants.py plan     (what would change + EDA dry run)
-#   python3 tenants.py apply    (one EDA transaction, after a yes)
+#   python3 tenants.py apply    (prints every CR it will push to EDA, then ONE transaction after a yes)
 # Per tenant: its GPU numbers (SG = GPU G of GPU Server S: 11-14, 21-24, 31-34, 41-44) and, optionally,
 # shared_services: false for an island tenant (no route to storage / shared-service). Tenant N gets VLAN 100+N and
 # subnet N.N.N.0/24; GPU SG gets N.N.N.SG. Remove a tenant to delete its network and release its GPUs.

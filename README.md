@@ -175,7 +175,7 @@ Every tool uses the connection saved by `./deploy.sh`; run them from the reposit
 | `./miswire.sh on` / `off` | The cabling mistake: storage-1 announces itself as shared-service. An LLDP alarm follows within about half a minute, and clears about half a minute after `off`. |
 | `bash upgrade/run.sh 26.7.2` / `26.7.1` | Upgrades or downgrades all 12 switches (about 15 minutes each way) and prints the traffic report. `python3 upgrade/traffic.py watch` shows the flows live. |
 | `cd tenant-onboarding/terraform && bash setup.sh` | Once after every deploy; then edit `tenants.auto.tfvars` (tenants 1-5) and run `terraform plan` / `terraform apply`. |
-| `python3 tenant-onboarding/python/tenants.py show` | Every GPU with its switch port (from LLDP), tenant and addresses. Edit `tenant-onboarding/python/tenants.yaml` (tenants 6-10), then `tenants.py plan` / `tenants.py apply`. |
+| `python3 tenant-onboarding/python/tenants.py show` | Every GPU with its switch port (from LLDP), tenant and addresses. Edit `tenant-onboarding/python/tenants.yaml` (tenants 6-10), then `tenants.py apply` (prints every CR it pushes, then one transaction). |
 | `bash tenant-onboarding/demo-reset.sh` | Back to the starting point: no tenant, every GPU free, however the tenants were made. |
 
 ### Suggested walk-through
@@ -192,9 +192,9 @@ Every tool uses the connection saved by `./deploy.sh`; run them from the reposit
    Change the file (move GPU 22 to tenant 3, add GPU 13 to tenant 1) and apply again: only those GPUs change.
 3. **Book GPUs with Python.** `python3 tenant-onboarding/python/tenants.py show`, then in
    `tenant-onboarding/python/tenants.yaml` give tenant 6 GPUs 41 and 42, and make tenant 7 an island with GPU 43
-   (`7: { gpus: [43], shared_services: false }`). `tenants.py plan` runs EDA's dry run of the whole file; `tenants.py apply`
-   commits it as one transaction (user orchestrator). The tool sends the full desired state and EDA works out what really
-   changes, so running it again changes 0 switches.
+   (`7: { gpus: [43], shared_services: false }`). `tenants.py apply` prints every CR it pushes to EDA's API and
+   commits them as one transaction (user orchestrator). The tool sends the full desired state and EDA works out what
+   really changes, so running it again changes 0 switches.
 4. **The operations dashboard.** NeoCloud → NeoCloud Operations: GPUs per tenant and free, every switch in sync, the
    isolation table proving that each tenant VRF holds only its own subnet plus the shared services (an island: only
    its own). The traffic of `traffic.py` (started in step 2) lights up the traffic tiles and the Grafana map. Then
