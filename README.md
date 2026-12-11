@@ -14,7 +14,7 @@ demo tools. It all runs inside EDA's own network simulator, so you need an EDA, 
 ![The NeoCloud Grafana map with the demo traffic running](docs/neocloud-grafana.png)
 
 *The live Grafana map that the deploy builds, with the demo traffic running: every cable is coloured by its current
-rate in each direction (grey idle, green traffic, yellow, orange and red for higher rates), and every GPU tile shows
+rate in each direction (grey idle, green traffic, orange, red and purple for higher rates), and every GPU tile shows
 the tenant that has booked it (T1 = tenant1 … T10 = tenant10, grey = free), in the same colour per tenant as the
 EDA dashboard.*
 

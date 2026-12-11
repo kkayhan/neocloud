@@ -43,8 +43,8 @@ Ports are fixed per flow, so the follower recognises its own processes after a r
 index (S-1)*4+(G-1) 0-15): backend 5300+SG, storage 5350+index, frontend 5400+SG, shared 5450+index. Range
 5300-5499 = this job only: stop never touches other tools' iperf3 (verify.sh uses 5201, upgrade/traffic.py pings).
 Rate (DECIDED owner 2026-12-07: "20mbps is too much, slowing down the server"): default 2M per stream (was 20M) =
-rail link 4 Mb/s each way, GPU frontend leg 6 Mb/s (yellow on the map, PortTrafficHigh warning from 1 Mb/s), storage
-ports 2 Mb/s per GPU (orange from ~5 GPUs). Measured: 4 x 20M through one leaf = +2.6 host cores, 4 x 2M = +0.4.
+rail link 4 Mb/s each way, GPU frontend leg 6 Mb/s (orange on the map, PortTrafficHigh warning from 1 Mb/s), storage
+ports 2 Mb/s per GPU (red from ~5 GPUs). Measured: 4 x 20M through one leaf = +2.6 host cores, 4 x 2M = +0.4.
 Files: .state/traffic.{pid,log,json}. It exits by itself when namespace neocloud is gone (destroy.sh stops it first).
 """
 import argparse, glob, http.client, ipaddress, json, os, shutil, signal, socket, subprocess, sys, tempfile, threading, time

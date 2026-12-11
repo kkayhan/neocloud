@@ -379,10 +379,11 @@ def legend_traffic(levels):
 # removed while its flows run leaves 7-13 kb/s on the storage / shared-service ports for ~1 min 45 s = "ghost traffic"
 # in green; every demo flow is >= Mb/s); red kept far above what the simulator forwards (SR Linux rate gauge spikes,
 # telemetry-stack §21l)
-UPPER = [("#FFFF00", 1000000), ("#FF8000", 10000000), ("#FF3154", 100000000)]
+# colours green / orange / red / purple (owner 2026-12-11: yellow hard to see on screen; house rule telemetry-stack §0)
+UPPER = [("#FF8000", 1000000), ("#FF3154", 10000000), ("#9C27B0", 100000000)]
 T_LINK = [("#bec8d2", 0), ("#4BDD33", 50000)] + UPPER
-deco += legend_traffic([("#bec8d2", "idle"), ("#4BDD33", "> 50 kb/s"), ("#FFFF00", "> 1 Mb/s"),
-                        ("#FF8000", "> 10 Mb/s"), ("#FF3154", "> 100 Mb/s")])
+deco += legend_traffic([("#bec8d2", "idle"), ("#4BDD33", "> 50 kb/s"), ("#FF8000", "> 1 Mb/s"),
+                        ("#FF3154", "> 10 Mb/s"), ("#9C27B0", "> 100 Mb/s")])
 xx += 10
 deco.append(text(xx, ly, "port:", size=12, fill="#475569", weight="700", anchor="start"))
 xx += 40
